@@ -42,6 +42,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   // 12 oylik nasiya to'lovi
   const monthlyPayment = calculateMonthlyPaymentQuick(product.price, 12);
+  const isOutOfStock = product.inStock === false || (typeof product.stockCount === 'number' && product.stockCount <= 0);
 
   const handleCardClick = () => {
     if (onClick) {
@@ -106,7 +107,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   return (
     <div
       onClick={handleCardClick}
-      className="group bg-white rounded-2xl sm:rounded-3xl border border-gray-200/70 hover:border-purple-300:border-purple-500/40 shadow-sm hover:shadow-card-hover hover:-translate-y-1 transition-all duration-150 flex flex-col justify-between overflow-hidden cursor-pointer relative"
+      className="group bg-white rounded-2xl sm:rounded-3xl border border-gray-200/70 hover:border-purple-300 shadow-sm hover:shadow-card-hover hover:-translate-y-1 transition-all duration-150 flex flex-col justify-between overflow-hidden cursor-pointer relative"
     >
       {/* Top Image Section - Tovar yozuvlar ostida qolib ketmasligi uchun yuqoridan qulay joy qoldirilgan */}
       <div 
@@ -132,7 +133,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             whileHover={{ scale: 1.2 }}
             whileTap={{ scale: 0.85 }}
             onClick={handleToggleFavorite}
-            className="p-1.5 sm:p-2 rounded-full bg-white/85 hover:bg-white:bg-slate-700 backdrop-blur-md text-gray-400 hover:text-rose-500 transition-colors shadow-sm"
+            className="p-1.5 sm:p-2 rounded-full bg-white/85 hover:bg-white backdrop-blur-md text-gray-400 hover:text-rose-500 transition-colors shadow-sm"
             title={t('addToFavoritesTitle')}
           >
             <Heart
@@ -149,7 +150,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             className={`p-1.5 sm:p-2 rounded-full backdrop-blur-md transition-colors shadow-sm ${
               isCompared
                 ? 'bg-primary-600 text-white shadow-md shadow-primary-500/30'
-                : 'bg-white/85 hover:bg-white:bg-slate-700 text-gray-400 hover:text-primary-600'
+                : 'bg-white/85 hover:bg-white text-gray-400 hover:text-primary-600'
             }`}
             title={isCompared ? t('productCompareRemoveTooltip') : t('productCompareAddTooltip')}
           >
@@ -161,7 +162,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             whileTap={{ scale: 0.85 }}
             onClick={handleSendProductToTelegram}
             disabled={isSendingTg}
-            className="p-1.5 sm:p-2 rounded-full bg-white/85 hover:bg-sky-50:bg-sky-950/40 backdrop-blur-md text-sky-500 hover:text-sky-600 transition-colors shadow-sm cursor-pointer"
+            className="p-1.5 sm:p-2 rounded-full bg-white/85 hover:bg-sky-50 backdrop-blur-md text-sky-500 hover:text-sky-600 transition-colors shadow-sm cursor-pointer"
             title={`${t('telegramSendProduct')} (@elrizo_bot)`}
           >
             <Send className={`w-4 h-4 -rotate-12 ${isSendingTg ? 'animate-spin' : ''}`} />
@@ -170,20 +171,28 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {/* Badges - Gorizontal qatorda, mahsulotni to'smaydigan qilib yuqori qismga ixcham joylashtirilgan */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10 pointer-events-none">
-          {product.hasZeroDown && (
-            <motion.span 
-              initial={{ scale: 0.8 }}
-              animate={{ scale: 1 }}
-              className="inline-flex items-center gap-1 bg-emerald-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-sm tracking-wide"
-            >
-              <Zap className="w-2.5 h-2.5 fill-white" />
-              <span>0-0-12</span>
-            </motion.span>
-          )}
-          {product.discountPercentage && (
-            <span className="inline-flex items-center justify-center bg-rose-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-md shadow-sm">
-              -{product.discountPercentage}%
+          {isOutOfStock ? (
+            <span className="inline-flex items-center gap-1 bg-gray-800/90 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-sm">
+              {t('soonInStockBadge')}
             </span>
+          ) : (
+            <>
+              {product.hasZeroDown && (
+                <motion.span 
+                  initial={{ scale: 0.8 }}
+                  animate={{ scale: 1 }}
+                  className="inline-flex items-center gap-1 bg-emerald-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-sm tracking-wide"
+                >
+                  <Zap className="w-2.5 h-2.5 fill-white" />
+                  <span>0-0-12</span>
+                </motion.span>
+              )}
+              {product.discountPercentage && (
+                <span className="inline-flex items-center justify-center bg-rose-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-md shadow-sm">
+                  -{product.discountPercentage}%
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -217,7 +226,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {onClick ? (
             <div
               onClick={handleCardClick}
-              className="block group-hover:text-uzum-primary:text-purple-400 transition-colors cursor-pointer"
+              className="block group-hover:text-uzum-primary transition-colors cursor-pointer"
             >
               <h3 
                 className="text-xs sm:text-sm font-semibold text-gray-800 line-clamp-2 leading-snug"
@@ -230,7 +239,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <Link
               to={`/product/${product.id}`}
               onClick={(e) => e.stopPropagation()}
-              className="block group-hover:text-uzum-primary:text-purple-400 transition-colors no-underline"
+              className="block group-hover:text-uzum-primary transition-colors no-underline"
             >
               <h3 
                 className="text-xs sm:text-sm font-semibold text-gray-800 line-clamp-2 leading-snug"
@@ -278,13 +287,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
 
         {/* Action Buttons: Savatga qo'shish & Muddatli to'lovga olish */}
+        {isOutOfStock ? (
+          <div className="pt-1">
+            <button
+              type="button"
+              disabled
+              onClick={(e) => e.stopPropagation()}
+              className="w-full py-2 px-3 rounded-xl bg-gray-100 text-gray-400 text-xs font-bold border border-gray-200 cursor-not-allowed"
+            >
+              {t('outOfStockBtn')}
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-1">
           <motion.button
             id={`btn-add-cart-${product.id}`}
             whileHover={{ scale: 1.04 }}
             whileTap={{ scale: 0.94 }}
             onClick={handleAddToCart}
-            className="flex items-center justify-center gap-1 py-2 px-1 sm:px-2 rounded-xl bg-purple-50 hover:bg-purple-100:bg-slate-700 text-uzum-primary text-[11px] sm:text-xs font-bold transition-colors border border-purple-200/60"
+            className="flex items-center justify-center gap-1 py-2 px-1 sm:px-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-uzum-primary text-[11px] sm:text-xs font-bold transition-colors border border-purple-200/60"
             title={t('toCartBtn')}
           >
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
@@ -302,6 +323,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <span className="truncate">{t('toInstallmentBtn')}</span>
           </motion.button>
         </div>
+        )}
       </div>
     </div>
   );

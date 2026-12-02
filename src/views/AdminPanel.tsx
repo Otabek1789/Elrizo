@@ -62,7 +62,6 @@ import { useStore } from '../store/useStore';
 import { formatPrice } from '../utils/calculator';
 import { ADMIN_EMAIL, fetchOrdersFromSupabase } from '../lib/supabase';
 import { sendPaymentReminderSms } from '../lib/smsService';
-import { DebtorRecord } from '../types';
 import { useTranslation } from '../utils/translations';
 import { CATEGORIES } from '../data/mockData';
 import { Order, Product, PromoCode } from '../types';
@@ -185,87 +184,6 @@ const getDynamicChartDataset = (orders: Order[], timeframe: '1m' | '6m' | '1y', 
   };
 };
 
-const DEMO_DEBTORS: DebtorRecord[] = [
-  {
-    id: 'debt-1',
-    orderId: 'ord-101',
-    contractNumber: 'ELR-849201',
-    customerName: 'Otabek Mirzayev',
-    customerPhone: '+998 90 123-45-67',
-    productTitle: 'iPhone 16 Pro Max 256GB',
-    monthlyAmount: 1450000,
-    dueDate: '20.11.2026',
-    daysOverdue: 3,
-    status: 'overdue',
-    autoDebitStatus: 'active',
-  },
-  {
-    id: 'debt-2',
-    orderId: 'ord-102',
-    contractNumber: 'ELR-731904',
-    customerName: 'Dilshod Karimov',
-    customerPhone: '+998 93 456-78-90',
-    productTitle: 'Samsung Galaxy S24 Ultra',
-    monthlyAmount: 1320000,
-    dueDate: '23.11.2026',
-    daysOverdue: 0,
-    status: 'due_today',
-    autoDebitStatus: 'active',
-  },
-  {
-    id: 'debt-3',
-    orderId: 'ord-103',
-    contractNumber: 'ELR-582190',
-    customerName: 'Ziyoda Rahimova',
-    customerPhone: '+998 97 888-12-34',
-    productTitle: 'Dyson Airwrap Complete Long',
-    monthlyAmount: 650000,
-    dueDate: '18.11.2026',
-    daysOverdue: 5,
-    status: 'overdue',
-    autoDebitStatus: 'failed',
-  },
-  {
-    id: 'debt-4',
-    orderId: 'ord-104',
-    contractNumber: 'ELR-912443',
-    customerName: 'Bobur Aliyev',
-    customerPhone: '+998 99 711-22-33',
-    productTitle: 'Sony PlayStation 5 Slim 1TB',
-    monthlyAmount: 780000,
-    dueDate: '28.11.2026',
-    daysOverdue: -5,
-    status: 'upcoming',
-    autoDebitStatus: 'active',
-  },
-  {
-    id: 'debt-5',
-    orderId: 'ord-105',
-    contractNumber: 'ELR-441209',
-    customerName: 'Shaxnoza Umarova',
-    customerPhone: '+998 90 999-00-11',
-    productTitle: 'Artel Grand Inverter Sovutgich',
-    monthlyAmount: 520000,
-    dueDate: '15.11.2026',
-    daysOverdue: 8,
-    status: 'overdue',
-    autoDebitStatus: 'disabled',
-  },
-  {
-    id: 'debt-6',
-    orderId: 'ord-106',
-    contractNumber: 'ELR-632117',
-    customerName: 'Jamshid Ergashev',
-    customerPhone: '+998 91 333-44-55',
-    productTitle: 'MacBook Air 13" M3 16/512GB',
-    monthlyAmount: 1680000,
-    dueDate: '23.11.2026',
-    daysOverdue: 0,
-    status: 'due_today',
-    autoDebitStatus: 'active',
-  }
-];
-
 export const AdminPanel: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -291,11 +209,14 @@ export const AdminPanel: React.FC = () => {
     promoCodes,
     addPromoCode,
     togglePromoCode,
-    deletePromoCode
+    deletePromoCode,
+    debtorsList,
+    markDebtorPaid,
+    updateDebtorSmsSent,
+    processAutoDebitBatch
   } = useStore();
 
   const [activeSection, setActiveSection] = useState<'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments' | 'settings'>('dashboard');
-  const [debtorsList, setDebtorsList] = useState<DebtorRecord[]>(DEMO_DEBTORS);
   const [isSendingBulkSms, setIsSendingBulkSms] = useState(false);
   const [isProcessingAutoDebit, setIsProcessingAutoDebit] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -1949,7 +1870,16 @@ export const AdminPanel: React.FC = () => {
             )}
 
             {/* SECTION: DEBTORS & AUTO-DEBIT BILLING */}
-            {activeSection === 'debtors' && (
+            {activeSection === 'debtors' && (() => {
+              const expectedAmount = debtorsList.filter(d => d.status !== 'paid').reduce((s, d) => s + d.monthlyAmount, 0);
+              const paidAmount = debtorsList.filter(d => d.status === 'paid').reduce((s, d) => s + d.monthlyAmount, 0);
+              const overdueAmount = debtorsList.filter(d => d.status === 'overdue').reduce((s, d) => s + d.monthlyAmount, 0);
+              const overdueCount = debtorsList.filter(d => d.status === 'overdue').length;
+              const autoDebitCount = debtorsList.filter(d => d.autoDebitStatus === 'active').length;
+              const totalDebtSum = expectedAmount + paidAmount;
+              const paidPercent = totalDebtSum > 0 ? Math.round((paidAmount / totalDebtSum) * 100) : 0;
+
+              return (
               <motion.div
                 key="debtors"
                 initial={{ opacity: 0, y: 15 }}
@@ -1963,25 +1893,35 @@ export const AdminPanel: React.FC = () => {
                     <span className="text-[11px] font-bold text-gray-500 block uppercase">
                       {'Kutilayotgan qarzdorlik'}
                     </span>
-                    <strong className="text-xl font-black text-gray-900 font-mono">142 800 000 so'm</strong>
-                    <span className="text-[10px] text-gray-400 block">Jami 124 ta faol nasiya shartnomasi</span>
+                    <strong className="text-xl font-black text-gray-900 font-mono">
+                      {formatPrice(expectedAmount, true, language)}
+                    </strong>
+                    <span className="text-[10px] text-gray-400 block">
+                      Jami {debtorsList.filter(d => d.status !== 'paid').length} ta faol nasiya shartnomasi
+                    </span>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-emerald-600 block uppercase">
                       {'To‘langan summa'}
                     </span>
-                    <strong className="text-xl font-black text-emerald-600 font-mono">118 500 000 so'm</strong>
-                    <span className="text-[10px] text-emerald-700 font-bold block">83% tushum qabul qilindi</span>
+                    <strong className="text-xl font-black text-emerald-600 font-mono">
+                      {formatPrice(paidAmount, true, language)}
+                    </strong>
+                    <span className="text-[10px] text-emerald-700 font-bold block">
+                      {paidPercent}% tushum qabul qilindi
+                    </span>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-rose-600 block uppercase">
                       {'Muddati o‘tgan qarzdorlik'}
                     </span>
-                    <strong className="text-xl font-black text-rose-600 font-mono">24 300 000 so'm</strong>
+                    <strong className="text-xl font-black text-rose-600 font-mono">
+                      {formatPrice(overdueAmount, true, language)}
+                    </strong>
                     <span className="text-[10px] text-rose-700 font-bold block">
-                      {debtorsList.filter(d => d.status === 'overdue').length} ta to'lov kechikmoqda
+                      {overdueCount} ta to'lov kechikmoqda
                     </span>
                   </div>
 
@@ -1989,7 +1929,7 @@ export const AdminPanel: React.FC = () => {
                     <span className="text-[11px] font-bold text-purple-600 block uppercase">
                       Auto-Debit Ulangan
                     </span>
-                    <strong className="text-xl font-black text-purple-600 font-mono">38 ta karta</strong>
+                    <strong className="text-xl font-black text-purple-600 font-mono">{autoDebitCount} ta karta</strong>
                     <span className="text-[10px] text-purple-700 font-bold block">Avtomatik yechish faol</span>
                   </div>
                 </div>
@@ -2012,6 +1952,7 @@ export const AdminPanel: React.FC = () => {
                         const overdueList = debtorsList.filter(d => d.status === 'overdue' || d.status === 'due_today');
                         for (const d of overdueList) {
                           await sendPaymentReminderSms(d.customerPhone, d.customerName, d.dueDate, d.monthlyAmount);
+                          updateDebtorSmsSent(d.id);
                         }
                         setIsSendingBulkSms(false);
                         addToast(`${overdueList.length} ta qarzdorga rasmiy SMS eslatma yuborildi!`, 'success');
@@ -2029,14 +1970,13 @@ export const AdminPanel: React.FC = () => {
                         setIsProcessingAutoDebit(true);
                         setTimeout(() => {
                           setIsProcessingAutoDebit(false);
-                          setDebtorsList(prev => prev.map(d => {
-                            if (d.status === 'due_today' && d.autoDebitStatus === 'active') {
-                              return { ...d, status: 'paid' };
-                            }
-                            return d;
-                          }));
-                          addToast("Bugungi to'lovlar ulangan kartalardan avtomatik yechildi!", 'success');
-                        }, 1200);
+                          const count = processAutoDebitBatch();
+                          if (count > 0) {
+                            addToast(`${count} ta bugungi to'lov ulangan kartalardan avtomatik yechildi!`, 'success');
+                          } else {
+                            addToast("Bugun avtomatik yechish uchun faol to'lov topilmadi", 'info');
+                          }
+                        }, 800);
                       }}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-1.5 cursor-pointer"
                     >
@@ -2125,6 +2065,7 @@ export const AdminPanel: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     sendPaymentReminderSms(d.customerPhone, d.customerName, d.dueDate, d.monthlyAmount);
+                                    updateDebtorSmsSent(d.id);
                                     addToast(`${d.customerName} ga SMS eslatma jo'natildi`, 'success');
                                   }}
                                   className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer"
@@ -2136,8 +2077,7 @@ export const AdminPanel: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setDebtorsList(prev => prev.map(item => item.id === d.id ? { ...item, status: 'paid' } : item));
-                                      addToast(`${d.customerName} to'lovi qabul qilindi`, 'success');
+                                      markDebtorPaid(d.id);
                                     }}
                                     className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer"
                                     title="To'lovni tasdiqlash"
@@ -2154,7 +2094,8 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 </div>
               </motion.div>
-            )}
+              );
+            })()}
 
             {/* SECTION: REVIEWS MODERATION */}
             {activeSection === 'reviews' && (
@@ -2177,7 +2118,12 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 <div className="space-y-4">
-                  {Object.entries(reviews).flatMap(([pId, revList]) => 
+                  {Object.values(reviews).every(list => list.length === 0) ? (
+                    <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center text-xs text-gray-400">
+                      Hozircha foydalanuvchi sharhlari mavjud emas
+                    </div>
+                  ) : (
+                  Object.entries(reviews).flatMap(([pId, revList]) => 
                     revList.map(rev => {
                       const prod = products.find(p => p.id === pId);
                       return (
@@ -2242,6 +2188,7 @@ export const AdminPanel: React.FC = () => {
                         </div>
                       );
                     })
+                  )
                   )}
                 </div>
               </motion.div>

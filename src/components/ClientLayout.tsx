@@ -55,6 +55,17 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
     initSupabaseCheck();
     fetchProductsFromCloud();
 
+    // URL dan referal kodini (?ref=...) o'qib saqlab qo'yish
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const refParam = params.get('ref');
+        if (refParam && refParam.trim()) {
+          useStore.getState().setReferredByCode(refParam.trim());
+        }
+      } catch (e) {}
+    }
+
     // Supabase OAuth (Google) orqali kirganda sessiyani avtomatik qabul qilish
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session?.user) {

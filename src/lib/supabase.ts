@@ -547,6 +547,8 @@ export async function fetchReviewsFromSupabase(): Promise<Record<string, Review[
         createdAt: r.created_at,
         verifiedPurchase: Boolean(r.verified_purchase),
         likesCount: Number(r.likes_count) || 0,
+        images: Array.isArray(r.images) ? r.images : [],
+        status: r.status || 'approved',
       };
       if (!map[r.product_id]) map[r.product_id] = [];
       map[r.product_id].push(rev);
@@ -560,18 +562,32 @@ export async function fetchReviewsFromSupabase(): Promise<Record<string, Review[
 
 export async function saveReviewToSupabase(review: Review): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabase
+    const basePayload = {
+      id: review.id,
+      product_id: review.productId,
+      user_name: review.userName,
+      rating: review.rating,
+      comment: review.comment,
+      verified_purchase: review.verifiedPurchase !== false,
+      likes_count: review.likesCount || 0,
+      created_at: review.createdAt || new Date().toISOString(),
+    };
+
+    const payloadWithImages = review.images && review.images.length > 0
+      ? { ...basePayload, images: review.images }
+      : basePayload;
+
+    let { error } = await supabase
       .from('product_reviews')
-      .upsert({
-        id: review.id,
-        product_id: review.productId,
-        user_name: review.userName,
-        rating: review.rating,
-        comment: review.comment,
-        verified_purchase: review.verifiedPurchase !== false,
-        likes_count: review.likesCount || 0,
-        created_at: review.createdAt || new Date().toISOString(),
-      }, { onConflict: 'id' });
+      .upsert(payloadWithImages, { onConflict: 'id' });
+
+    if (error && review.images && review.images.length > 0) {
+      // Fallback if remote product_reviews table doesn't have an images column yet
+      const retry = await supabase
+        .from('product_reviews')
+        .upsert(basePayload, { onConflict: 'id' });
+      error = retry.error;
+    }
 
     if (error) {
       console.warn("Supabase saveReview error:", error.message);
@@ -580,6 +596,18 @@ export async function saveReviewToSupabase(review: Review): Promise<{ success: b
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message };
+  }
+}
+
+export async function deleteReviewFromSupabase(reviewId: string): Promise<boolean> {
+  try {
+    const { error } = await supabase
+      .from('product_reviews')
+      .delete()
+      .eq('id', reviewId);
+    return !error;
+  } catch {
+    return false;
   }
 }
 

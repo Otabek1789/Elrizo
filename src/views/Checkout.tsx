@@ -53,6 +53,9 @@ export const Checkout: React.FC = () => {
     removePromoCode,
     isPromoCodeUsedByUser,
     getDiscountAmount,
+    useCashbackInCheckout,
+    toggleUseCashbackInCheckout,
+    getCashbackDiscount,
     openLoginRequiredModal,
     selectedCity,
     openOrderTracking,
@@ -69,8 +72,9 @@ export const Checkout: React.FC = () => {
 
   const totalAmount = getCartTotal();
   const discountAmount = getDiscountAmount();
+  const cashbackDiscount = getCashbackDiscount();
   const priceAfterPromo = Math.max(0, totalAmount - discountAmount);
-  const finalTotal = priceAfterPromo;
+  const finalTotal = Math.max(0, priceAfterPromo - cashbackDiscount);
 
   // Savatdagi tanlangan muddat bo'yicha boshlang'ich qiymat
   const initialMonths = (cart[0]?.selectedInstallmentMonths as 3 | 6 | 12 | 24) || 12;
@@ -287,6 +291,7 @@ export const Checkout: React.FC = () => {
         createdAt: new Date().toISOString(),
         appliedPromoCode: appliedPromoCode?.code,
         discountAmount: discountAmount > 0 ? discountAmount : undefined,
+        cashbackSpent: cashbackDiscount > 0 ? cashbackDiscount : undefined,
         autoDebitEnabled: isAutoDebitEnabled,
         courierOtp: Math.floor(1000 + Math.random() * 9000).toString(),
         myIdVerified: isMyIdVerified,
@@ -323,6 +328,7 @@ export const Checkout: React.FC = () => {
       createdAt: new Date().toISOString(),
       appliedPromoCode: appliedPromoCode?.code,
       discountAmount: discountAmount > 0 ? discountAmount : undefined,
+      cashbackSpent: cashbackDiscount > 0 ? cashbackDiscount : undefined,
       items: cart.map((c) => ({
         productId: c.product.id,
         title: c.product.title,
@@ -354,6 +360,7 @@ export const Checkout: React.FC = () => {
       createdAt: new Date().toISOString(),
       appliedPromoCode: appliedPromoCode?.code,
       discountAmount: discountAmount > 0 ? discountAmount : undefined,
+      cashbackSpent: cashbackDiscount > 0 ? cashbackDiscount : undefined,
       items: cart.map((c) => ({
         productId: c.product.id,
         title: c.product.title,
@@ -1402,6 +1409,33 @@ export const Checkout: React.FC = () => {
               )}
             </div>
 
+            {/* Cashback ishlatish */}
+            {(user?.cashbackBalance || 0) > 0 && (
+              <div className="border-t border-gray-100 dark:border-slate-700/60 pt-3">
+                <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70 cursor-pointer hover:bg-amber-50 transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={useCashbackInCheckout}
+                      onChange={toggleUseCashbackInCheckout}
+                      className="w-4 h-4 accent-uzum-primary rounded cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-gray-800 block">{t('useCashbackLabel')}</span>
+                      <span className="text-[10px] text-amber-700 font-semibold block">
+                        {t('cashbackBalanceLabel')}: {formatPrice(user?.cashbackBalance || 0, true, language)}
+                      </span>
+                    </div>
+                  </div>
+                  {cashbackDiscount > 0 && (
+                    <span className="text-xs font-black text-emerald-600 shrink-0">
+                      -{formatPrice(cashbackDiscount, true, language)}
+                    </span>
+                  )}
+                </label>
+              </div>
+            )}
+
             {/* Hisob-kitob qatori */}
             <div className="border-t border-gray-100 dark:border-slate-700/60 pt-3 space-y-2 text-xs text-gray-600 dark:text-slate-300">
               <div className="flex justify-between">
@@ -1412,6 +1446,12 @@ export const Checkout: React.FC = () => {
                 <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-bold">
                   <span>{t('promoDiscount')} ({appliedPromoCode?.code})</span>
                   <span>-{formatPrice(discountAmount, true, language)}</span>
+                </div>
+              )}
+              {cashbackDiscount > 0 && (
+                <div className="flex justify-between text-amber-600 font-bold">
+                  <span>{t('cashbackDiscountLabel')}</span>
+                  <span>-{formatPrice(cashbackDiscount, true, language)}</span>
                 </div>
               )}
               <div className="flex justify-between">
@@ -1431,7 +1471,7 @@ export const Checkout: React.FC = () => {
               <div className="flex justify-between items-baseline">
                 <span className="text-xs font-bold text-gray-700 dark:text-slate-300">{t('checkoutTotalLabel')}</span>
                 <div className="text-right">
-                  {discountAmount > 0 && (
+                  {(discountAmount + cashbackDiscount) > 0 && (
                     <div className="text-[11px] text-gray-400 line-through">
                       {paymentMode === 'installment' ? formatPrice(currentTenureMonthly, true, language) + t('perMonth') : formatPrice(totalAmount, true, language)}
                     </div>

@@ -20,6 +20,7 @@ import {
   Palette,
   RefreshCw,
   Camera,
+  X,
   Image as ImageIcon
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -453,9 +454,15 @@ export const ProductDetail: React.FC = () => {
                   ({productReviews.length || product.reviewsCount} {t('reviewsCount')})
                 </button>
                 <span className="text-gray-300 dark:text-slate-700">•</span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded-md">
-                  {t('inStock')} {product.stockCount} {t('stockLeft')}
-                </span>
+                {product.inStock === false || product.stockCount <= 0 ? (
+                  <span className="text-rose-700 font-semibold bg-rose-50 px-2 py-0.5 rounded-md">
+                    {t('soonInStockBadge')}
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded-md">
+                    {t('inStock')} {product.stockCount} {t('stockLeft')}
+                  </span>
+                )}
               </div>
               <span className="text-gray-400 dark:text-slate-500">{t('skuLabel')} {product.sku}</span>
             </div>
@@ -610,6 +617,17 @@ export const ProductDetail: React.FC = () => {
             </div>
 
             {/* CTAs: Savatga qo'shish & Nasiyaga olish */}
+            {product.inStock === false || product.stockCount <= 0 ? (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3.5 px-4 rounded-xl bg-gray-100 text-gray-400 font-bold text-sm border border-gray-200 cursor-not-allowed"
+                >
+                  {t('outOfStockBtn')}
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               <button
                 id="detail-btn-cart"
@@ -629,6 +647,7 @@ export const ProductDetail: React.FC = () => {
                 <span>{t('buyOnInstallmentFull')}</span>
               </button>
             </div>
+            )}
 
             {/* Telegram Botga Yuborish Tugmasi (1-klikda) */}
             <button
@@ -869,22 +888,41 @@ export const ProductDetail: React.FC = () => {
                 </div>
 
                 {/* Photo attachment */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (newReviewImages.length < 3) {
-                        setNewReviewImages(prev => [...prev, product.images[0]]);
-                      }
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-gray-300 text-xs text-gray-600 hover:border-uzum-primary hover:text-uzum-primary transition-colors cursor-pointer"
-                  >
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-gray-300 text-xs text-gray-600 hover:border-uzum-primary hover:text-uzum-primary transition-colors cursor-pointer">
                     <Camera className="w-3.5 h-3.5" />
-                    <span>{language === 'ru' ? 'Добавить фото товара' : "Tovar rasmini ilova qilish"}</span>
-                  </button>
+                    <span>{language === 'ru' ? 'Добавить фото (до 3)' : "Rasm biriktirish (3 tagacha)"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []);
+                        files.slice(0, Math.max(0, 3 - newReviewImages.length)).forEach((file) => {
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') {
+                              setNewReviewImages(prev => prev.length < 3 ? [...prev, reader.result as string] : prev);
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                   {newReviewImages.map((img, i) => (
-                    <div key={i} className="relative w-9 h-9 rounded-lg overflow-hidden border border-gray-200">
-                      <img src={img} alt="review" className="w-full h-full object-contain" />
+                    <div key={i} className="relative w-10 h-10 rounded-lg overflow-hidden border border-gray-200 bg-gray-50">
+                      <img src={img} alt="review" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setNewReviewImages(prev => prev.filter((_, idx) => idx !== i))}
+                        className="absolute top-0 right-0 bg-black/60 text-white p-0.5 rounded-bl-md hover:bg-rose-600 cursor-pointer"
+                        aria-label="Remove image"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
                     </div>
                   ))}
                 </div>

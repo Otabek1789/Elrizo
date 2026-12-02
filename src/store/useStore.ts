@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { ActivePage, CartItem, Order, Product, PromoCode, User, Review, CashbackTransaction, InfoModalTopic, UserCard } from '../types';
+import { ActivePage, CartItem, Order, Product, PromoCode, User, Review, CashbackTransaction, InfoModalTopic, UserCard, DebtorRecord } from '../types';
 import { PRODUCTS } from '../data/mockData';
 import { INITIAL_REVIEWS } from '../data/mockReviews';
 import { searchProducts } from '../utils/searchHelper';
@@ -22,6 +22,7 @@ import {
   saveUserProfileToSupabase,
   fetchReviewsFromSupabase,
   saveReviewToSupabase,
+  deleteReviewFromSupabase,
   fetchPromoCodesFromSupabase,
   setupSupabaseRealtime
 } from '../lib/supabase';
@@ -165,6 +166,16 @@ interface StoreState {
   openAbandonedCart: () => void;
   closeAbandonedCart: () => void;
 
+  // Debtors & Billing Management (Admin Panel)
+  debtorsList: DebtorRecord[];
+  markDebtorPaid: (debtorId: string) => void;
+  updateDebtorSmsSent: (debtorId: string) => void;
+  processAutoDebitBatch: () => number;
+
+  // Referral Tracking
+  referredByCode: string | null;
+  setReferredByCode: (code: string | null) => void;
+
   // Info & Trust Modals (Oferta, Rekvizitlar, Nasiya qoidalari, FAQ va h.k.)
   infoModalTopic: InfoModalTopic | null;
   openInfoModal: (topic: InfoModalTopic) => void;
@@ -225,6 +236,87 @@ export const INITIAL_PROMO_CODES: PromoCode[] = [
     description: "Bahoriy katta chegirma 20%",
     isActive: true,
     usageCount: 0,
+  },
+];
+
+export const INITIAL_DEBTORS: DebtorRecord[] = [
+  {
+    id: 'debt-1',
+    orderId: 'ord-101',
+    contractNumber: 'ELR-849201',
+    customerName: 'Otabek Mirzayev',
+    customerPhone: '+998 90 123-45-67',
+    productTitle: 'iPhone 16 Pro Max 256GB',
+    monthlyAmount: 1450000,
+    dueDate: '24.11.2026',
+    daysOverdue: 3,
+    status: 'overdue',
+    autoDebitStatus: 'active',
+  },
+  {
+    id: 'debt-2',
+    orderId: 'ord-102',
+    contractNumber: 'ELR-731904',
+    customerName: 'Dilshod Karimov',
+    customerPhone: '+998 93 456-78-90',
+    productTitle: 'Samsung Galaxy S24 Ultra',
+    monthlyAmount: 1320000,
+    dueDate: '27.11.2026',
+    daysOverdue: 0,
+    status: 'due_today',
+    autoDebitStatus: 'active',
+  },
+  {
+    id: 'debt-3',
+    orderId: 'ord-103',
+    contractNumber: 'ELR-582190',
+    customerName: 'Ziyoda Rahimova',
+    customerPhone: '+998 97 888-12-34',
+    productTitle: 'Dyson Airwrap Complete Long',
+    monthlyAmount: 650000,
+    dueDate: '22.11.2026',
+    daysOverdue: 5,
+    status: 'overdue',
+    autoDebitStatus: 'failed',
+  },
+  {
+    id: 'debt-4',
+    orderId: 'ord-104',
+    contractNumber: 'ELR-912443',
+    customerName: 'Bobur Aliyev',
+    customerPhone: '+998 99 711-22-33',
+    productTitle: 'Sony PlayStation 5 Slim 1TB',
+    monthlyAmount: 780000,
+    dueDate: '02.12.2026',
+    daysOverdue: -5,
+    status: 'upcoming',
+    autoDebitStatus: 'active',
+  },
+  {
+    id: 'debt-5',
+    orderId: 'ord-105',
+    contractNumber: 'ELR-441209',
+    customerName: 'Shaxnoza Umarova',
+    customerPhone: '+998 90 999-00-11',
+    productTitle: 'Artel Grand Inverter Sovutgich',
+    monthlyAmount: 520000,
+    dueDate: '19.11.2026',
+    daysOverdue: 8,
+    status: 'overdue',
+    autoDebitStatus: 'disabled',
+  },
+  {
+    id: 'debt-6',
+    orderId: 'ord-106',
+    contractNumber: 'ELR-632117',
+    customerName: 'Jamshid Ergashev',
+    customerPhone: '+998 91 333-44-55',
+    productTitle: 'MacBook Air 13" M3 16/512GB',
+    monthlyAmount: 1680000,
+    dueDate: '27.11.2026',
+    daysOverdue: 0,
+    status: 'due_today',
+    autoDebitStatus: 'active',
   },
 ];
 
@@ -350,6 +442,10 @@ export const useStore = create<StoreState>()(
       addToCart: (product, months = 12, purchaseType = 'installment', quantity = 1) => {
         if (!get().user) {
           set({ isLoginRequiredModalOpen: true });
+          return;
+        }
+        if (product.inStock === false || (typeof product.stockCount === 'number' && product.stockCount <= 0)) {
+          get().addToast(get().t('outOfStockBtn'), 'warning');
           return;
         }
 
@@ -579,7 +675,8 @@ export const useStore = create<StoreState>()(
       getFinalTotal: () => {
         const total = get().getCartTotal();
         const discount = get().getDiscountAmount();
-        return Math.max(0, total - discount);
+        const cashbackDiscount = get().getCashbackDiscount();
+        return Math.max(0, total - discount - cashbackDiscount);
       },
 
       getFinalMonthlyTotal: () => {
@@ -624,20 +721,23 @@ export const useStore = create<StoreState>()(
       orders: [],
       addOrder: async (order: Order) => {
         const promoCodeUsed = order.appliedPromoCode?.trim().toUpperCase();
+        const isFirstOrder = get().orders.length === 0;
+        const refCode = get().referredByCode;
+        const earnedCashback = order.cashbackEarned ?? Math.round(order.totalPrice * 0.01);
+        const spentCashback = order.cashbackSpent || 0;
+        const stockUpdates: Array<{ id: string; stockCount: number; inStock: boolean }> = [];
 
         set((state) => {
           let updatedDevice = state.usedPromoCodes || [];
           let updatedMap = { ...(state.promoUsageByUser || {}) };
-          let updatedUser = state.user;
+          let updatedUser = state.user ? { ...state.user } : null;
           let updatedPromos = state.promoCodes;
 
           if (promoCodeUsed) {
-            // 1. Qurilma bo'yicha belgilash
             if (!updatedDevice.map((c) => c.toUpperCase()).includes(promoCodeUsed)) {
               updatedDevice = [...updatedDevice, promoCodeUsed];
             }
 
-            // 2. Telefon raqami va foydalanuvchi ID bo'yicha belgilash
             const phoneDigits = (order.customerPhone || '').replace(/\D/g, '');
             if (phoneDigits) {
               const currentList = updatedMap[phoneDigits] || [];
@@ -658,18 +758,16 @@ export const useStore = create<StoreState>()(
               }
             }
 
-            // 3. User profilidagi usedPromoCodes ro'yxatini yangilash
-            if (state.user) {
-              const existingCodes = state.user.usedPromoCodes || [];
+            if (updatedUser) {
+              const existingCodes = updatedUser.usedPromoCodes || [];
               if (!existingCodes.map((c) => c.toUpperCase()).includes(promoCodeUsed)) {
                 updatedUser = {
-                  ...state.user,
+                  ...updatedUser,
                   usedPromoCodes: [...existingCodes, promoCodeUsed],
                 };
               }
             }
 
-            // 4. Promokodning umumiy qo'llanilish sonini oshirish
             updatedPromos = state.promoCodes.map((p) =>
               p.code.toUpperCase() === promoCodeUsed
                 ? { ...p, usageCount: (p.usageCount || 0) + 1 }
@@ -677,15 +775,116 @@ export const useStore = create<StoreState>()(
             );
           }
 
+          // Deduct ordered quantities from stockCount
+          const updatedProducts = state.products.map((p) => {
+            const orderedItem = order.items.find((i) => i.productId === p.id);
+            if (!orderedItem) return p;
+            const currentStock = p.stockCount ?? 10;
+            const nextStock = Math.max(0, currentStock - (orderedItem.quantity || 1));
+            stockUpdates.push({ id: p.id, stockCount: nextStock, inStock: nextStock > 0 });
+            return {
+              ...p,
+              stockCount: nextStock,
+              inStock: nextStock > 0,
+            };
+          });
+
+          // Update user cashback, scoring limit & referral
+          let updatedTransactions = [...state.cashbackTransactions];
+          if (updatedUser) {
+            let bal = updatedUser.cashbackBalance || 0;
+            if (spentCashback > 0 && bal >= spentCashback) {
+              bal -= spentCashback;
+              updatedTransactions.unshift({
+                id: `tx-spend-${Date.now()}`,
+                orderId: order.contractNumber || order.id,
+                type: 'spent',
+                amount: spentCashback,
+                date: new Date().toISOString(),
+                description: `${order.contractNumber || order.id} buyurtmada keshbek ishlatildi`,
+              });
+            }
+            if (earnedCashback > 0) {
+              bal += earnedCashback;
+              updatedTransactions.unshift({
+                id: `tx-earn-${Date.now() + 1}`,
+                orderId: order.contractNumber || order.id,
+                type: 'earned',
+                amount: earnedCashback,
+                date: new Date().toISOString(),
+                description: `${order.contractNumber || order.id} xarididan 1% keshbek`,
+              });
+            }
+            if (refCode && isFirstOrder) {
+              const refBonus = 50000;
+              bal += refBonus;
+              updatedTransactions.unshift({
+                id: `tx-ref-${Date.now() + 2}`,
+                orderId: order.contractNumber || order.id,
+                type: 'earned',
+                amount: refBonus,
+                date: new Date().toISOString(),
+                description: `Referal taklifnomasi (${refCode}) uchun welcome bonus`,
+              });
+              updatedUser.referralEarnings = (updatedUser.referralEarnings || 0) + refBonus;
+            }
+            updatedUser.cashbackBalance = bal;
+
+            if (order.paymentMode === 'installment') {
+              updatedUser.scoringLimit = Math.max(updatedUser.scoringLimit || 0, 25000000);
+              updatedUser.usedLimit = (updatedUser.usedLimit || 0) + order.totalPrice;
+              if (order.pinfl) updatedUser.passportOrPinfl = order.pinfl;
+            }
+          }
+
+          // Add real installment order to Admin Debtors schedule
+          let updatedDebtors = state.debtorsList;
+          if (order.paymentMode === 'installment') {
+            const nextPay = new Date();
+            nextPay.setMonth(nextPay.getMonth() + 1);
+            const dueFormatted = nextPay.toLocaleDateString('ru-RU');
+            const newDebtor: DebtorRecord = {
+              id: `debt-${Date.now()}`,
+              orderId: order.id,
+              contractNumber: order.contractNumber || order.id,
+              customerName: order.customerName,
+              customerPhone: order.customerPhone,
+              productTitle: order.items[0]?.title || 'Nasiya buyurtmasi',
+              monthlyAmount: order.monthlyPayment || Math.round(order.totalPrice / (order.installmentMonths || 12)),
+              dueDate: dueFormatted,
+              daysOverdue: -30,
+              status: 'upcoming',
+              autoDebitStatus: order.autoDebitEnabled ? 'active' : 'disabled',
+            };
+            updatedDebtors = [newDebtor, ...state.debtorsList];
+          }
+
           return {
-            orders: [order, ...state.orders],
+            orders: [{ ...order, cashbackEarned: earnedCashback, cashbackSpent: spentCashback }, ...state.orders],
+            products: updatedProducts,
             usedPromoCodes: updatedDevice,
             promoUsageByUser: updatedMap,
             user: updatedUser,
             promoCodes: updatedPromos,
-            appliedPromoCode: null, // Buyurtma rasmiylashtirilgach, promokod yechiladi
+            appliedPromoCode: null,
+            useCashbackInCheckout: false,
+            cashbackTransactions: updatedTransactions,
+            debtorsList: updatedDebtors,
+            referredByCode: refCode && isFirstOrder ? null : state.referredByCode,
           };
         });
+
+        // Sync updated stock counts & profile
+        stockUpdates.forEach((u) => {
+          updateProductInSupabase(u.id, { stockCount: u.stockCount, inStock: u.inStock }).catch(() => {});
+        });
+        const latestUser = get().user;
+        if (latestUser?.email) {
+          saveUserProfileToSupabase(latestUser).catch(() => {});
+          try {
+            localStorage.setItem(`elrizo_user_profile_${latestUser.email.toLowerCase().trim()}`, JSON.stringify(latestUser));
+          } catch {}
+        }
 
         // Telegram Bot orqali administratorga tezkor va to'liq hisobot yuborish
         try {
@@ -749,6 +948,42 @@ export const useStore = create<StoreState>()(
         set({ orders: [] });
         get().addToast("Barcha test buyurtmalar tozalandi (0 ta)", 'info');
       },
+
+      // ── Debtors (Nasiya qaydlari) ──────────────────────────────────────────
+      debtorsList: INITIAL_DEBTORS,
+      markDebtorPaid: (debtorId: string) => {
+        set((state) => ({
+          debtorsList: state.debtorsList.map((d) =>
+            d.id === debtorId ? { ...d, status: 'paid' as const } : d
+          ),
+        }));
+        get().addToast("To'lov qabul qilindi", 'success');
+      },
+      updateDebtorSmsSent: (debtorId: string) => {
+        set((state) => ({
+          debtorsList: state.debtorsList.map((d) =>
+            d.id === debtorId ? { ...d, lastSmsDate: new Date().toISOString() } : d
+          ),
+        }));
+      },
+      processAutoDebitBatch: () => {
+        const eligible = get().debtorsList.filter(
+          (d) => d.status === 'due_today' && d.autoDebitStatus === 'active'
+        );
+        if (eligible.length === 0) return 0;
+        set((state) => ({
+          debtorsList: state.debtorsList.map((d) =>
+            d.status === 'due_today' && d.autoDebitStatus === 'active'
+              ? { ...d, status: 'paid' as const }
+              : d
+          ),
+        }));
+        return eligible.length;
+      },
+
+      // ── Referral ───────────────────────────────────────────────────────────
+      referredByCode: null,
+      setReferredByCode: (code: string | null) => set({ referredByCode: code }),
 
       // User & Auth (Email & Parol)
       user: null,
@@ -1009,6 +1244,9 @@ export const useStore = create<StoreState>()(
             },
           };
         });
+        deleteReviewFromSupabase(reviewId).catch((e) =>
+          console.warn('Supabase deleteReview error:', e)
+        );
         get().addToast("Sharh muvaffaqiyatli o'chirildi", 'info');
       },
 
@@ -1235,30 +1473,30 @@ export const useStore = create<StoreState>()(
               return p;
             });
           }
-          // Admin tekshiruv uchun ochgan barcha sinov buyurtmalarini tozalash (nol qilish)
+          // Admin tekshiruv uchun ochgan barcha sinov buyurtmalarini bir marta tozalash
           if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
             const hasReset = localStorage.getItem('elrizo_admin_test_orders_cleared_v3');
             if (!hasReset) {
               state.orders = [];
+              state.cashbackTransactions = [];
+              if (state.user) {
+                state.user.scoringLimit = 0;
+                state.user.usedLimit = 0;
+                state.user.cashbackBalance = 0;
+                if (state.user.loyaltyCardNumber) {
+                  delete state.user.loyaltyCardNumber;
+                }
+              }
               localStorage.setItem('elrizo_admin_test_orders_cleared_v3', 'true');
             }
           } else {
             state.orders = [];
-          }
-          if (state.cashbackTransactions) {
-            state.cashbackTransactions = [];
           }
           if (state.promoCodes) {
             state.promoCodes = state.promoCodes.map((p: any) => ({ ...p, usageCount: p.usageCount || 0 }));
           }
         }
         if (state?.user) {
-          state.user.scoringLimit = 0;
-          state.user.usedLimit = 0;
-          state.user.cashbackBalance = 0;
-          if (state.user.loyaltyCardNumber) {
-            delete state.user.loyaltyCardNumber;
-          }
           // Saqlangan profil ma'lumotlarini tiklash
           if (state.user.email) {
             try {
@@ -1271,6 +1509,9 @@ export const useStore = create<StoreState>()(
                 if (saved.address) state.user.address = saved.address;
                 if (saved.city) state.user.city = saved.city;
                 if (saved.passportOrPinfl) state.user.passportOrPinfl = saved.passportOrPinfl;
+                if (typeof saved.cashbackBalance === 'number') state.user.cashbackBalance = saved.cashbackBalance;
+                if (typeof saved.scoringLimit === 'number') state.user.scoringLimit = saved.scoringLimit;
+                if (typeof saved.usedLimit === 'number') state.user.usedLimit = saved.usedLimit;
               }
             } catch (e) {}
           }
@@ -1303,6 +1544,9 @@ export const useStore = create<StoreState>()(
         selectedCity: state.selectedCity,
         comparisonList: state.comparisonList,
         reviews: state.reviews,
+        cashbackTransactions: state.cashbackTransactions,
+        debtorsList: state.debtorsList,
+        referredByCode: state.referredByCode,
       }),
     }
   )

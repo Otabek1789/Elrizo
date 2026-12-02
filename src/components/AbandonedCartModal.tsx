@@ -72,7 +72,7 @@ export const AbandonedCartModal: React.FC = () => {
         <div>
           <span className="text-[10px] font-black uppercase tracking-widest bg-amber-100 text-amber-900 px-3 py-1 rounded-full border border-amber-200 inline-flex items-center gap-1">
             <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-            Maxsus Taklif
+            {t('abandonedCartSpecialBadge')}
           </span>
           <h3 className="text-xl font-black text-gray-900 mt-2.5">
             {t('abandonedCartTitle')}
@@ -86,7 +86,7 @@ export const AbandonedCartModal: React.FC = () => {
         {firstItem && (
           <div className="bg-gray-50 rounded-2xl p-3.5 flex items-center gap-3 text-left border border-gray-200">
             <img
-              src={firstItem.images[0]}
+              src={firstItem.images?.[0] || '/products/prod-001.webp'}
               alt={firstItem.title}
               className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-gray-100 shrink-0"
             />
@@ -128,7 +128,7 @@ export const AbandonedCartModal: React.FC = () => {
 
         <div className="pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
           <ShieldCheck className="w-4 h-4 text-emerald-500" />
-          <span>Halol muddatli to'lov • Boshlang'ich to'lov 0%</span>
+          <span>{t('abandonedCartFooterNotice')}</span>
         </div>
       </div>
     </div>

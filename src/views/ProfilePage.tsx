@@ -118,7 +118,8 @@ export const ProfilePage: React.FC = () => {
     userCards,
     addUserCard,
     removeUserCard,
-    toggleCardAutoDebit
+    toggleCardAutoDebit,
+    cashbackTransactions
   } = useStore();
   const { t } = useTranslation();
 
@@ -895,16 +896,26 @@ export const ProfilePage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-1 shadow-sm">
                   <span className="text-xs text-gray-500 font-medium block">{t('profileReferralStatsInvited')}</span>
-                  <strong className="text-2xl font-black text-uzum-primary">4 ta do'st</strong>
+                  <strong className="text-2xl font-black text-uzum-primary">
+                    {cashbackTransactions.filter(tx => tx.type === 'earned' && tx.description?.toLowerCase().includes('referal')).length} ta do&apos;st
+                  </strong>
                 </div>
                 <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-1 shadow-sm">
                   <span className="text-xs text-gray-500 font-medium block">{t('profileReferralStatsEarned')}</span>
-                  <strong className="text-2xl font-black text-emerald-600">200 000 so'm</strong>
+                  <strong className="text-2xl font-black text-emerald-600">
+                    {formatPrice(
+                      cashbackTransactions
+                        .filter(tx => tx.type === 'earned' && tx.description?.toLowerCase().includes('referal'))
+                        .reduce((s, tx) => s + tx.amount, 0),
+                      true,
+                      language
+                    )}
+                  </strong>
                 </div>
                 <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-1 shadow-sm">
-                  <span className="text-xs text-gray-500 font-medium block">Keshbek Balans</span>
+                  <span className="text-xs text-gray-500 font-medium block">{t('cashbackBalanceLabel')}</span>
                   <strong className="text-2xl font-black text-amber-600">
-                    {formatPrice(user?.cashbackBalance || 200000, true, language)}
+                    {formatPrice(user?.cashbackBalance ?? 0, true, language)}
                   </strong>
                 </div>
               </div>

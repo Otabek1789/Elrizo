@@ -682,6 +682,13 @@ export const TRANSLATIONS = {
     adminDebtorsPaid: "O'z vaqtida to'langan",
     adminDebtorsOverdue: "Kechikayotgan to'lovlar",
     adminStockManagement: "Ombor qoldiqlari",
+    soonInStockBadge: "Tez kunda sotuvda",
+    outOfStockBtn: "Sotuvda yo'q",
+    useCashbackLabel: "Keshbek balansdan ishlatish",
+    cashbackBalanceLabel: "Mavjud keshbek:",
+    cashbackDiscountLabel: "Keshbek chegirmasi",
+    abandonedCartSpecialBadge: "Maxsus Taklif",
+    abandonedCartFooterNotice: "Halol muddatli to'lov • Boshlang'ich to'lov 0%",
   },
   ru: {
     // Header & Navigation
@@ -1360,6 +1367,13 @@ export const TRANSLATIONS = {
     adminDebtorsPaid: "Оплачено вовремя",
     adminDebtorsOverdue: "Просроченные платежи",
     adminStockManagement: "Остатки на складе",
+    soonInStockBadge: "Скоро в продаже",
+    outOfStockBtn: "Нет в наличии",
+    useCashbackLabel: "Списать с кешбэк-баланса",
+    cashbackBalanceLabel: "Доступный кешбэк:",
+    cashbackDiscountLabel: "Скидка кешбэком",
+    abandonedCartSpecialBadge: "Спецпредложение",
+    abandonedCartFooterNotice: "Халяльная рассрочка • 0% первоначальный взнос",
   },
 } as const;
 
