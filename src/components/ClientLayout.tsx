@@ -66,6 +66,11 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
       } catch (e) {}
     }
 
+    // PWA Service Worker ro'yxatdan o'tkazish
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
     // Supabase OAuth (Google) orqali kirganda sessiyani avtomatik qabul qilish
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session?.user) {

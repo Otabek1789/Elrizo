@@ -17,11 +17,17 @@ export const metadata: Metadata = {
   verification: {
     google: 'A7cQcwhLON-3ImF-jSMHe-sxJwha-QZvrW5oqxoHCa4',
   },
-    title: {
+  title: {
     default: 'ELRIZO - Siz rozi — biz rozi! | 0-0-12 Halol Nasiya Savdo',
     template: '%s | ELRIZO',
   },
   description: "ELRIZO NASIYA SAVDO — 0-0-12 Halol va qulay nasiya savdo do'koni. O'zbekiston bo'ylab 24 soatda bepul yetkazib berish va 1 yillik rasmiy kafolat.",
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'ELRIZO',
+  },
   icons: {
     icon: [
       { url: '/favicon.svg', type: 'image/svg+xml' },
@@ -44,6 +50,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
+  themeColor: '#7000FF',
 };
 
 const themeInitScript = `

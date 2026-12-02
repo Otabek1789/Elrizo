@@ -28,12 +28,14 @@ import {
   Plus,
   CheckCircle2,
   Building2,
-  Gift
+  Gift,
+  QrCode
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { formatPrice } from '../utils/calculator';
 import { useTranslation } from '../utils/translations';
 import { AddressMapModal } from '../components/AddressMapModal';
+import { OrderQrCode } from '../components/OrderQrCode';
 
 // Zamonaviy tayyor avatarlar to'plami
 const PRESET_AVATARS = [
@@ -134,6 +136,7 @@ export const ProfilePage: React.FC = () => {
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [customAvatarInput, setCustomAvatarInput] = useState('');
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [expandedQrOrderId, setExpandedQrOrderId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
@@ -724,42 +727,77 @@ export const ProfilePage: React.FC = () => {
                   </div>
 
                   <div className="divide-y divide-gray-100 dark:divide-slate-700/60">
-                    {orders.map((ord) => (
-                      <div key={ord.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
-                              {ord.contractNumber || ord.id}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                              {ord.status}
-                            </span>
+                    {orders.map((ord) => {
+                      const isQrOpen = expandedQrOrderId === ord.id;
+                      const orderCode = ord.contractNumber || ord.id;
+                      return (
+                      <div key={ord.id} className="py-4 space-y-3 text-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
+                                {orderCode}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                                {ord.status}
+                              </span>
+                            </div>
+                            <div className="text-gray-500 dark:text-slate-400">
+                              {new Date(ord.createdAt).toLocaleDateString()} • {ord.installmentMonths || 12} {t('monthsUnit')}
+                            </div>
                           </div>
-                          <div className="text-gray-500 dark:text-slate-400">
-                            {new Date(ord.createdAt).toLocaleDateString()} • {ord.installmentMonths || 12} {t('monthsUnit')}
+
+                          <div className="flex items-center gap-2.5 self-end sm:self-center">
+                            <div className="text-right">
+                              <span className="text-sm font-black text-amber-600 dark:text-amber-400 block">
+                                {formatPrice(ord.totalPrice, true, language)}
+                              </span>
+                              <span className="text-[11px] text-gray-500 dark:text-slate-400">
+                                {formatPrice(ord.monthlyPayment || Math.round(ord.totalPrice / 12), true, language)} {t('profilePerMonth')}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedQrOrderId(isQrOpen ? null : ord.id)}
+                              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                                isQrOpen
+                                  ? 'bg-uzum-primary text-white border-uzum-primary'
+                                  : 'bg-purple-50 text-uzum-primary border-purple-200 hover:bg-purple-100'
+                              }`}
+                              title={t('orderQrTitle')}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{t('orderQrShowBtn')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteOrder(ord.id)}
+                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
+                              title={language === 'ru' ? 'Удалить заказ' : "Buyurtmani o'chirish"}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3 self-end sm:self-center">
-                          <div className="text-right">
-                            <span className="text-sm font-black text-amber-600 dark:text-amber-400 block">
-                              {formatPrice(ord.totalPrice, true, language)}
-                            </span>
-                            <span className="text-[11px] text-gray-500 dark:text-slate-400">
-                              {formatPrice(ord.monthlyPayment || Math.round(ord.totalPrice / 12), true, language)} {t('profilePerMonth')}
-                            </span>
+                        {isQrOpen && (
+                          <div className="p-4 rounded-2xl bg-purple-50/60 border border-purple-200/70 flex flex-col sm:flex-row items-center justify-between gap-4">
+                            <div className="space-y-1 text-center sm:text-left">
+                              <div className="text-xs font-black text-gray-900">{t('orderQrTitle')}</div>
+                              <p className="text-[11px] text-gray-600 max-w-sm">{t('orderQrDesc')}</p>
+                              {ord.courierOtp && (
+                                <div className="inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 px-2.5 py-1 rounded-lg font-mono font-bold text-xs mt-1">
+                                  <span>OTP:</span>
+                                  <span>{ord.courierOtp}</span>
+                                </div>
+                              )}
+                            </div>
+                            <OrderQrCode value={orderCode} size={104} label={orderCode} />
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => deleteOrder(ord.id)}
-                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
-                            title={language === 'ru' ? 'Удалить заказ' : "Buyurtmani o'chirish"}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

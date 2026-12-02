@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { ActivePage, CartItem, Order, Product, PromoCode, User, Review, CashbackTransaction, InfoModalTopic, UserCard, DebtorRecord } from '../types';
+import { ActivePage, CartItem, Order, Product, PromoCode, User, Review, CashbackTransaction, InfoModalTopic, UserCard, DebtorRecord, ProductQuestion, AppNotification } from '../types';
 import { PRODUCTS } from '../data/mockData';
 import { INITIAL_REVIEWS } from '../data/mockReviews';
 import { searchProducts } from '../utils/searchHelper';
@@ -197,6 +197,30 @@ interface StoreState {
   isCashbackCardModalOpen: boolean;
   openCashbackCardModal: () => void;
   closeCashbackCardModal: () => void;
+
+  // Cloud Sync / Skeleton Loading State
+  isCloudSyncing: boolean;
+
+  // Recently Viewed & Search History (#3)
+  recentlyViewedIds: string[];
+  addRecentlyViewed: (productId: string) => void;
+  recentSearches: string[];
+  addSearchHistory: (query: string) => void;
+  removeSearchHistory: (query: string) => void;
+  clearSearchHistory: () => void;
+
+  // Product Q&A (#5)
+  questions: Record<string, ProductQuestion[]>;
+  addProductQuestion: (productId: string, userName: string, question: string) => void;
+  answerProductQuestion: (productId: string, questionId: string, answer: string) => void;
+  deleteProductQuestion: (productId: string, questionId: string) => void;
+
+  // Notifications Center (#6)
+  notifications: AppNotification[];
+  addNotification: (notif: Omit<AppNotification, 'id' | 'read' | 'createdAt'>) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  clearNotifications: () => void;
 }
 
 export const INITIAL_PROMO_CODES: PromoCode[] = [
@@ -320,6 +344,79 @@ export const INITIAL_DEBTORS: DebtorRecord[] = [
   },
 ];
 
+const INITIAL_PRODUCT_QUESTIONS: Record<string, ProductQuestion[]> = {
+  'prod-001': [
+    {
+      id: 'q-101',
+      productId: 'prod-001',
+      userName: 'Azizbek T.',
+      question: "IMEI ro'yxatdan o'tganmi va 1 yillik rasmiy kafolat beriladimi?",
+      answer: "Ha, barcha smartfonlar UzIMEI tizimidan rasman ro'yxatdan o'tgan va 12 oylik ELRIZO rasmiy kafolati bilan topshiriladi.",
+      answeredBy: 'ELRIZO Mutaxassisi',
+      answeredAt: '2026-11-22T10:15:00Z',
+      createdAt: '2026-11-22T09:40:00Z',
+    },
+    {
+      id: 'q-102',
+      productId: 'prod-001',
+      userName: 'Dilnoza M.',
+      question: "0-0-12 muddatli to'lovga olish uchun boshlang'ich to'lov shartmi?",
+      answer: "Yo'q, 0-0-12 dasturida boshlang'ich to'lov 0%, pasport/ID karta va skoringdan o'tish kifoya.",
+      answeredBy: 'ELRIZO Mutaxassisi',
+      answeredAt: '2026-11-24T14:20:00Z',
+      createdAt: '2026-11-24T13:55:00Z',
+    },
+  ],
+  'prod-002': [
+    {
+      id: 'q-201',
+      productId: 'prod-002',
+      userName: 'Javohir R.',
+      question: 'S-Pen qalami komplekt ichida chiqadimi?',
+      answer: "Albatta, Samsung Galaxy S24 Ultra korpusi ichida original S-Pen stylusi va USB-C kabeli mavjud.",
+      answeredBy: 'ELRIZO Mutaxassisi',
+      answeredAt: '2026-11-21T16:10:00Z',
+      createdAt: '2026-11-21T15:00:00Z',
+    },
+  ],
+};
+
+const INITIAL_NOTIFICATIONS: AppNotification[] = [
+  {
+    id: 'notif-welcome',
+    titleUz: "0-0-12 Halol Nasiya Dasturi",
+    titleRu: "Программа рассрочки 0-0-12",
+    bodyUz: "Boshlang'ich to'lovsiz 12 oygacha muddatli to'lov va har xariddan 1% keshbek!",
+    bodyRu: "Рассрочка до 12 месяцев без первоначального взноса и 1% кешбэк с каждой покупки!",
+    type: 'promo',
+    read: false,
+    createdAt: new Date(Date.now() - 3600 * 1000 * 3).toISOString(),
+    link: '/catalog',
+  },
+  {
+    id: 'notif-promo-10',
+    titleUz: "WELCOME10 promokodi faol",
+    titleRu: "Промокод WELCOME10 активен",
+    bodyUz: "Birinchi buyurtmangizda WELCOME10 kodini kiriting va 10% chegirmaga ega bo'ling.",
+    bodyRu: "Введите код WELCOME10 при оформлении заказа и получите скидку 10%.",
+    type: 'promo',
+    read: false,
+    createdAt: new Date(Date.now() - 3600 * 1000 * 24).toISOString(),
+    link: '/cart',
+  },
+  {
+    id: 'notif-referral',
+    titleUz: "Do'stingizni taklif qiling — 50 000 so'm oling",
+    titleRu: "Пригласите друга — получите 50 000 сум",
+    bodyUz: "Profilingizdagi referal havolani ulashing va har bir do'stingizning birinchi xaridi uchun bonus oling.",
+    bodyRu: "Поделитесь реферальной ссылкой из профиля и получайте бонус за первый заказ друга.",
+    type: 'cashback',
+    read: true,
+    createdAt: new Date(Date.now() - 3600 * 1000 * 48).toISOString(),
+    link: '/profile',
+  },
+];
+
 export const useStore = create<StoreState>()(
   persist(
     (set, get) => ({
@@ -421,6 +518,7 @@ export const useStore = create<StoreState>()(
       },
 
       fetchProductsFromCloud: async () => {
+        set({ isCloudSyncing: true });
         try {
           const cloudProducts = await fetchProductsFromSupabase();
           if (cloudProducts && cloudProducts.length > 0) {
@@ -430,6 +528,8 @@ export const useStore = create<StoreState>()(
           }
         } catch (e) {
           console.warn("fetchProductsFromCloud error:", e);
+        } finally {
+          set({ isCloudSyncing: false });
         }
       },
 
@@ -886,7 +986,16 @@ export const useStore = create<StoreState>()(
           } catch {}
         }
 
-        // Telegram Bot orqali administratorga tezkor va to'liq hisobot yuborish
+      // Telegram Bot orqali administratorga tezkor va to'liq hisobot yuborish
+        get().addNotification({
+          titleUz: `Buyurtma #${order.contractNumber || order.id} qabul qilindi`,
+          titleRu: `Заказ #${order.contractNumber || order.id} принят`,
+          bodyUz: `Buyurtmangiz rasmiylashtirildi. Holatini "Buyurtma kuzatuvi" yoki Profil orqali ko'rishingiz mumkin.`,
+          bodyRu: `Ваш заказ оформлен. Статус можно отслеживать в профиле или по номеру договора.`,
+          type: 'order',
+          link: '/profile',
+        });
+
         try {
           sendOrderNotificationToTelegram(order).catch((err) => {
             console.warn("Telegram bot send order notification warning:", err);
@@ -930,6 +1039,14 @@ export const useStore = create<StoreState>()(
         if (order?.contractNumber) {
           updateOrderStatusInSupabase(order.contractNumber, newStatus).catch(() => {});
         }
+        get().addNotification({
+          titleUz: `Buyurtma #${order?.contractNumber || orderId} holati yangilandi`,
+          titleRu: `Статус заказа #${order?.contractNumber || orderId} обновлён`,
+          bodyUz: `Yangi holat: ${newStatus}`,
+          bodyRu: `Новый статус: ${newStatus}`,
+          type: 'order',
+          link: '/profile',
+        });
         get().addToast(`Ariza holati yangilandi: ${newStatus}`, 'info');
       },
 
@@ -984,6 +1101,113 @@ export const useStore = create<StoreState>()(
       // ── Referral ───────────────────────────────────────────────────────────
       referredByCode: null,
       setReferredByCode: (code: string | null) => set({ referredByCode: code }),
+
+      // ── Cloud Sync / Skeleton Loading ──────────────────────────────────────
+      isCloudSyncing: false,
+
+      // ── Recently Viewed & Search History ───────────────────────────────────
+      recentlyViewedIds: [],
+      addRecentlyViewed: (productId: string) => {
+        if (!productId) return;
+        set((state) => {
+          const filtered = state.recentlyViewedIds.filter((id) => id !== productId);
+          return { recentlyViewedIds: [productId, ...filtered].slice(0, 10) };
+        });
+      },
+
+      recentSearches: [],
+      addSearchHistory: (query: string) => {
+        const clean = query.trim();
+        if (!clean || clean.length < 2) return;
+        set((state) => {
+          const filtered = state.recentSearches.filter(
+            (q) => q.toLowerCase() !== clean.toLowerCase()
+          );
+          return { recentSearches: [clean, ...filtered].slice(0, 6) };
+        });
+      },
+      removeSearchHistory: (query: string) => {
+        set((state) => ({
+          recentSearches: state.recentSearches.filter((q) => q !== query),
+        }));
+      },
+      clearSearchHistory: () => set({ recentSearches: [] }),
+
+      // ── Product Q&A ────────────────────────────────────────────────────────
+      questions: INITIAL_PRODUCT_QUESTIONS,
+      addProductQuestion: (productId: string, userName: string, question: string) => {
+        const cleanQ = question.trim();
+        if (!cleanQ) return;
+        const newQ: ProductQuestion = {
+          id: `q-${Date.now()}`,
+          productId,
+          userName: userName.trim() || 'Mijoz',
+          question: cleanQ,
+          createdAt: new Date().toISOString(),
+        };
+        set((state) => ({
+          questions: {
+            ...state.questions,
+            [productId]: [newQ, ...(state.questions[productId] || [])],
+          },
+        }));
+      },
+      answerProductQuestion: (productId: string, questionId: string, answer: string) => {
+        const cleanA = answer.trim();
+        if (!cleanA) return;
+        set((state) => ({
+          questions: {
+            ...state.questions,
+            [productId]: (state.questions[productId] || []).map((q) =>
+              q.id === questionId
+                ? {
+                    ...q,
+                    answer: cleanA,
+                    answeredBy: 'ELRIZO Mutaxassisi',
+                    answeredAt: new Date().toISOString(),
+                  }
+                : q
+            ),
+          },
+        }));
+        get().addToast("Savolga javob saqlandi", 'success');
+      },
+      deleteProductQuestion: (productId: string, questionId: string) => {
+        set((state) => ({
+          questions: {
+            ...state.questions,
+            [productId]: (state.questions[productId] || []).filter((q) => q.id !== questionId),
+          },
+        }));
+        get().addToast("Savol o'chirildi", 'info');
+      },
+
+      // ── Notifications Center ───────────────────────────────────────────────
+      notifications: INITIAL_NOTIFICATIONS,
+      addNotification: (notif) => {
+        const item: AppNotification = {
+          ...notif,
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          read: false,
+          createdAt: new Date().toISOString(),
+        };
+        set((state) => ({
+          notifications: [item, ...state.notifications].slice(0, 20),
+        }));
+      },
+      markNotificationRead: (id: string) => {
+        set((state) => ({
+          notifications: state.notifications.map((n) =>
+            n.id === id ? { ...n, read: true } : n
+          ),
+        }));
+      },
+      markAllNotificationsRead: () => {
+        set((state) => ({
+          notifications: state.notifications.map((n) => ({ ...n, read: true })),
+        }));
+      },
+      clearNotifications: () => set({ notifications: [] }),
 
       // User & Auth (Email & Parol)
       user: null,
@@ -1544,6 +1768,10 @@ export const useStore = create<StoreState>()(
         selectedCity: state.selectedCity,
         comparisonList: state.comparisonList,
         reviews: state.reviews,
+        questions: state.questions,
+        recentlyViewedIds: state.recentlyViewedIds,
+        recentSearches: state.recentSearches,
+        notifications: state.notifications,
         cashbackTransactions: state.cashbackTransactions,
         debtorsList: state.debtorsList,
         referredByCode: state.referredByCode,

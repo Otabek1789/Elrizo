@@ -31,7 +31,11 @@ import {
   Gift,
   ChevronDown,
   LogOut,
-  Package
+  Package,
+  Bell,
+  Clock,
+  CheckCheck,
+  Download
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { useStore } from '../store/useStore';
@@ -100,6 +104,14 @@ export const Header: React.FC = () => {
     comparisonList,
     openComparisonModal,
     logoutUser,
+    recentSearches,
+    addSearchHistory,
+    removeSearchHistory,
+    clearSearchHistory,
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
   } = useStore();
 
   const { t, language, setLanguage } = useTranslation();
@@ -109,25 +121,47 @@ export const Header: React.FC = () => {
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const catalogRef = useRef<HTMLDivElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const mobileSearchContainerRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
-  // Click outside to close user dropdown
+  const unreadNotifCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  // PWA install prompt listener
+  useEffect(() => {
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+  }, []);
+
+  // Click outside to close user & notifications dropdown
   useEffect(() => {
     const handleUserMenuClickOutside = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setIsUserMenuOpen(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setIsNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleUserMenuClickOutside);
     return () => document.removeEventListener('mousedown', handleUserMenuClickOutside);
   }, []);
 
-  // Close user dropdown on navigation
+  // Close user & notif dropdowns on navigation
   useEffect(() => {
     setIsUserMenuOpen(false);
+    setIsNotifOpen(false);
   }, [location.pathname]);
 
   // Tashqi qidiruv so'zi o'zgarganda inputni sinxronlash
@@ -170,6 +204,9 @@ export const Header: React.FC = () => {
     const q = customQuery !== undefined ? customQuery : localSearch;
     setLocalSearch(q);
     setSearchQuery(q);
+    if (q.trim()) {
+      addSearchHistory(q.trim());
+    }
     setIsSearchFocused(false);
     navigate(q.trim() ? `/catalog?search=${encodeURIComponent(q.trim())}` : '/catalog');
   };
@@ -355,29 +392,82 @@ export const Header: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <div className="p-4 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400">
-                    <TrendingUp className="w-3.5 h-3.5 text-uzum-primary dark:text-purple-400" />
-                    <span>{language === 'ru' ? 'Популярные поисковые запросы:' : 'Ommabop qidiruvlar:'}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      'iPhone 16 Pro Max',
-                      'Samsung Galaxy S24 Ultra',
-                      'Dyson Airwrap',
-                      'MacBook Air M3',
-                      'Artel Smart TV',
-                      `0-0-12 ${t('installment')}`,
-                    ].map((term) => (
-                      <button
-                        key={term}
-                        onMouseDown={() => handleExecuteSearch(term)}
-                        className="px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 hover:text-uzum-primary dark:hover:text-purple-300 text-gray-700 dark:text-gray-300 text-xs font-semibold transition-colors flex items-center gap-1.5"
-                      >
-                        <Search className="w-3 h-3 text-gray-400" />
-                        <span>{term}</span>
-                      </button>
-                    ))}
+                <div className="p-4 space-y-4">
+                  {/* Search History (#3) */}
+                  {recentSearches.length > 0 && (
+                    <div className="space-y-2 pb-3 border-b border-gray-100">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-gray-500 flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-uzum-primary" />
+                          <span>{t('recentSearchesTitle')}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            clearSearchHistory();
+                          }}
+                          className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
+                        >
+                          {t('clearHistoryBtn')}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {recentSearches.map((term) => (
+                          <div
+                            key={term}
+                            className="inline-flex items-center gap-1 rounded-xl bg-purple-50/70 hover:bg-purple-100 border border-purple-200/60 text-xs font-semibold text-gray-800 transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onMouseDown={() => handleExecuteSearch(term)}
+                              className="pl-2.5 py-1 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Clock className="w-3 h-3 text-uzum-primary" />
+                              <span>{term}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                removeSearchHistory(term);
+                              }}
+                              className="pr-2 py-1 text-gray-400 hover:text-rose-500 cursor-pointer"
+                              aria-label="Remove search"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400">
+                      <TrendingUp className="w-3.5 h-3.5 text-uzum-primary dark:text-purple-400" />
+                      <span>{language === 'ru' ? 'Популярные поисковые запросы:' : 'Ommabop qidiruvlar:'}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        'iPhone 16 Pro Max',
+                        'Samsung Galaxy S24 Ultra',
+                        'Dyson Airwrap',
+                        'MacBook Air M3',
+                        'Artel Smart TV',
+                        `0-0-12 ${t('installment')}`,
+                      ].map((term) => (
+                        <button
+                          key={term}
+                          onMouseDown={() => handleExecuteSearch(term)}
+                          className="px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 hover:text-uzum-primary dark:hover:text-purple-300 text-gray-700 dark:text-gray-300 text-xs font-semibold transition-colors flex items-center gap-1.5"
+                        >
+                          <Search className="w-3 h-3 text-gray-400" />
+                          <span>{term}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -623,6 +713,129 @@ export const Header: React.FC = () => {
               </span>
             )}
           </Link>
+
+          {/* Notifications Bell (#6) */}
+          <div className="relative" ref={notifRef}>
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => setIsNotifOpen((prev) => !prev)}
+              className={`relative p-2 md:p-2.5 rounded-2xl transition-colors cursor-pointer ${
+                isNotifOpen
+                  ? 'bg-purple-100 text-uzum-primary'
+                  : 'text-gray-700 hover:bg-gray-100 hover:text-uzum-primary'
+              }`}
+              title={t('notificationsTitle')}
+              aria-label={t('notificationsTitle')}
+            >
+              <Bell className="w-4 h-4 md:w-5 md:h-5" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center shadow">
+                  {unreadNotifCount}
+                </span>
+              )}
+            </motion.button>
+
+            <AnimatePresence>
+              {isNotifOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                  transition={{ duration: 0.15 }}
+                  className="fixed inset-x-2 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-3xl bg-white border border-gray-200 shadow-2xl overflow-hidden z-50 text-left"
+                >
+                  <div className="px-4 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-uzum-primary" />
+                      <span className="text-xs font-black text-gray-900">{t('notificationsTitle')}</span>
+                      {unreadNotifCount > 0 && (
+                        <span className="text-[10px] font-bold bg-purple-100 text-uzum-primary px-1.5 py-0.5 rounded-full">
+                          {unreadNotifCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="text-[10px] font-bold text-uzum-primary hover:underline flex items-center gap-1 cursor-pointer"
+                          title={t('notificationsMarkAllRead')}
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearNotifications}
+                          className="text-[10px] font-bold text-gray-400 hover:text-rose-500 cursor-pointer"
+                        >
+                          {t('notificationsClear')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-gray-400">
+                        {t('notificationsEmpty')}
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            markNotificationRead(n.id);
+                            setIsNotifOpen(false);
+                            if (n.link) navigate(n.link);
+                          }}
+                          className={`w-full text-left p-3.5 hover:bg-purple-50/60 transition-colors flex items-start gap-2.5 cursor-pointer ${
+                            !n.read ? 'bg-purple-50/30' : ''
+                          }`}
+                        >
+                          <span
+                            className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                              !n.read ? 'bg-uzum-primary' : 'bg-gray-200'
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-bold text-gray-900">
+                              {language === 'ru' ? n.titleRu : n.titleUz}
+                            </div>
+                            <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">
+                              {language === 'ru' ? n.bodyRu : n.bodyUz}
+                            </p>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+
+                  {deferredInstallPrompt && (
+                    <div className="p-2.5 bg-purple-50 border-t border-purple-100">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          deferredInstallPrompt.prompt();
+                          await deferredInstallPrompt.userChoice;
+                          setDeferredInstallPrompt(null);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t('installAppBtn')}</span>
+                      </button>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* Product Comparison (Taqqoslash) */}
           <motion.button

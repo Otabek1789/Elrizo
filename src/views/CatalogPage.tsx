@@ -32,6 +32,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
+import { ProductGridSkeleton } from '../components/ProductCardSkeleton';
 import { CustomSelect } from '../components/CustomSelect';
 import { useStore } from '../store/useStore';
 import { CATEGORIES } from '../data/mockData';
@@ -99,7 +100,8 @@ export const CatalogPage: React.FC = () => {
     comparisonList,
     addToComparison,
     removeFromComparison,
-    addToast
+    addToast,
+    isCloudSyncing
   } = useStore();
   const { t, language } = useTranslation();
 
@@ -148,6 +150,7 @@ export const CatalogPage: React.FC = () => {
   const [freeDeliveryOnly, setFreeDeliveryOnly] = useState(false);
   const [discountOnly, setDiscountOnly] = useState(false);
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [selectedStorageFilter, setSelectedStorageFilter] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
@@ -236,7 +239,22 @@ export const CatalogPage: React.FC = () => {
 
     // 9. Omborda mavjud
     if (inStockOnly) {
-      result = result.filter((p) => p.inStock);
+      result = result.filter((p) => p.inStock && (typeof p.stockCount !== 'number' || p.stockCount > 0));
+    }
+
+    // 10. Xotira hajmi
+    if (selectedStorageFilter) {
+      const compactStorage = selectedStorageFilter.replace(/\s+/g, '').toLowerCase();
+      result = result.filter((p) => {
+        const inTitle = p.title.toLowerCase().replace(/\s+/g, '').includes(compactStorage);
+        const inSpecs = Object.values(p.specs || {}).some((v) =>
+          String(v).toLowerCase().replace(/\s+/g, '').includes(compactStorage)
+        );
+        const inOptions = (p.storageOptions || []).some((opt) =>
+          opt.size.toLowerCase().replace(/\s+/g, '').includes(compactStorage)
+        );
+        return inTitle || inSpecs || inOptions;
+      });
     }
 
     // Saralash (Sorting)
@@ -271,6 +289,7 @@ export const CatalogPage: React.FC = () => {
     freeDeliveryOnly,
     discountOnly,
     inStockOnly,
+    selectedStorageFilter,
     sortBy,
   ]);
 
@@ -292,6 +311,7 @@ export const CatalogPage: React.FC = () => {
     freeDeliveryOnly ||
     discountOnly ||
     inStockOnly ||
+    selectedStorageFilter !== null ||
     selectedCategorySlug !== null ||
     searchQuery.trim() !== ''
   );
@@ -305,6 +325,7 @@ export const CatalogPage: React.FC = () => {
     freeDeliveryOnly,
     discountOnly,
     inStockOnly,
+    selectedStorageFilter !== null,
     selectedCategorySlug !== null,
     searchQuery.trim() !== '',
   ].filter(Boolean).length;
@@ -319,6 +340,7 @@ export const CatalogPage: React.FC = () => {
     setFreeDeliveryOnly(false);
     setDiscountOnly(false);
     setInStockOnly(false);
+    setSelectedStorageFilter(null);
     setSearchQuery('');
     navigateToCategory(null);
     setSearchParams({}, { replace: true });
@@ -1076,11 +1098,75 @@ export const CatalogPage: React.FC = () => {
               </span>
             </label>
           </div>
+
+          {/* 8. Mavjudlik va Chegirmalar (#4) */}
+          <div className="space-y-2">
+            <span className="text-xs font-bold text-gray-700 uppercase tracking-wider block">
+              {t('stockAndDiscountLabel')}
+            </span>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={(e) => {
+                    setInStockOnly(e.target.checked);
+                    setCurrentPage(1);
+                  }}
+                  className="w-3.5 h-3.5 accent-purple-600 rounded cursor-pointer"
+                />
+                <span>{t('inStockOnlyFilter')}</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={discountOnly}
+                  onChange={(e) => {
+                    setDiscountOnly(e.target.checked);
+                    setCurrentPage(1);
+                  }}
+                  className="w-3.5 h-3.5 accent-purple-600 rounded cursor-pointer"
+                />
+                <span>{t('discountOnlyFilter')}</span>
+              </label>
+            </div>
+          </div>
+
+          {/* 9. Xotira hajmi (#4) */}
+          <div className="space-y-2">
+            <span className="text-xs font-bold text-gray-700 uppercase tracking-wider block">
+              {t('storageFilterLabel')}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {['128 GB', '256 GB', '512 GB', '1 TB'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => {
+                    setSelectedStorageFilter(selectedStorageFilter === st ? null : st);
+                    setCurrentPage(1);
+                  }}
+                  className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                    selectedStorageFilter === st
+                      ? 'bg-uzum-primary text-white border-uzum-primary shadow-xs'
+                      : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
         </aside>
 
         {/* O'NG TOMON: MAHSULOTLAR (9 cols) */}
         <div className="lg:col-span-9 space-y-6">
-          {filteredAndSortedProducts.length === 0 ? (
+          {isCloudSyncing && products.length === 0 ? (
+            <ProductGridSkeleton
+              count={8}
+              columnsClass="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-5"
+            />
+          ) : filteredAndSortedProducts.length === 0 ? (
             /* Bo'sh holat (No products found) + Tavsiya etilgan tovarlar */
             <div className="space-y-8">
               <div className="bg-white dark:bg-slate-800 rounded-3xl p-10 text-center border border-gray-200/90 dark:border-slate-700/80 shadow-xs space-y-4 max-w-md mx-auto my-4">
@@ -1539,6 +1625,56 @@ export const CatalogPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Mavjudlik, Chegirma va Xotira (Mobile) */}
+              <div className="space-y-2.5 pt-1">
+                <span className="text-xs font-bold text-gray-700 block">{t('stockAndDiscountLabel')}:</span>
+                <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={inStockOnly}
+                    onChange={(e) => {
+                      setInStockOnly(e.target.checked);
+                      setCurrentPage(1);
+                    }}
+                    className="w-3.5 h-3.5 accent-purple-600 rounded"
+                  />
+                  <span>{t('inStockOnlyFilter')}</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={discountOnly}
+                    onChange={(e) => {
+                      setDiscountOnly(e.target.checked);
+                      setCurrentPage(1);
+                    }}
+                    className="w-3.5 h-3.5 accent-purple-600 rounded"
+                  />
+                  <span>{t('discountOnlyFilter')}</span>
+                </label>
+
+                <span className="text-xs font-bold text-gray-700 block pt-2">{t('storageFilterLabel')}:</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {['128 GB', '256 GB', '512 GB', '1 TB'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStorageFilter(selectedStorageFilter === st ? null : st);
+                        setCurrentPage(1);
+                      }}
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                        selectedStorageFilter === st
+                          ? 'bg-uzum-primary text-white border-uzum-primary'
+                          : 'bg-gray-50 text-gray-700 border-gray-200'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Qo'llash va Tozalash tugmalari */}

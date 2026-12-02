@@ -17,16 +17,21 @@ import {
 import { BannerSlider } from '../components/BannerSlider';
 import { CategoryList } from '../components/CategoryList';
 import { ProductCard } from '../components/ProductCard';
+import { ProductGridSkeleton } from '../components/ProductCardSkeleton';
 import { useStore } from '../store/useStore';
 import { useTranslation } from '../utils/translations';
 
 export const HomePage: React.FC = () => {
-  const { products } = useStore();
+  const { products, recentlyViewedIds, isCloudSyncing } = useStore();
   const { t, language } = useTranslation();
 
   const weeklyOffers = products.filter((p) => p.isWeeklyOffer);
   const zeroDownProducts = products.filter((p) => p.hasZeroDown);
   const bestSellers = products.filter((p) => p.isBestSeller);
+  const recentlyViewedProducts = recentlyViewedIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    .slice(0, 5);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-4 sm:py-6 space-y-10 pb-24 md:pb-8">
@@ -192,12 +197,41 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
 
+        {isCloudSyncing && products.length === 0 ? (
+          <ProductGridSkeleton count={5} />
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
           {products.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
         </div>
+        )}
       </section>
+
+      {/* 6.5 Yaqinda ko'rilganlar (#3) */}
+      {recentlyViewedProducts.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-xl bg-amber-100 text-amber-600">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
+                  {t('recentlyViewedTitle')}
+                </h2>
+                <p className="text-xs text-gray-500">{t('recentlyViewedDesc')}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+            {recentlyViewedProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 7. Katta Taklif Banneri (Katalog & Filtrlash sahifasiga yo'naltiruvchi) */}
       <div className="p-6 sm:p-10 rounded-3xl bg-gradient-to-r from-[#640199] via-[#7C3AED] to-[#4F46E5] text-white flex flex-col md:flex-row items-center justify-between gap-6 shadow-xl relative overflow-hidden">

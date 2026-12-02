@@ -18,6 +18,7 @@ import {
 import { useStore } from '../store/useStore';
 import { useTranslation } from '../utils/translations';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
+import { OrderQrCode } from './OrderQrCode';
 
 interface TrackingStatusStep {
   title: string;
@@ -48,6 +49,7 @@ interface MockOrderTrackingData {
   courierName?: string;
   courierPhone?: string;
   estimatedDelivery?: string;
+  pickupOtp?: string;
 }
 
 const STEP_TRANSLATIONS: Record<string, { titleRu: string; descRu: string }> = {
@@ -185,7 +187,8 @@ export const OrderTrackingModal: React.FC = () => {
         ],
         courierName: 'ELRIZO Express Courier',
         courierPhone: '+998 71 200-45-45',
-        estimatedDelivery: '1-2 ish kuni ichida'
+        estimatedDelivery: '1-2 ish kuni ichida',
+        pickupOtp: realOrder.courierOtp || '4829',
       };
       setActiveOrder(customOrder);
       setNotFound(false);
@@ -508,20 +511,30 @@ export const OrderTrackingModal: React.FC = () => {
                 )}
               </div>
 
-              {/* Kuryerga topshirish OTP xavfsizlik kodi */}
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h5 className="font-bold text-xs uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-amber-600" />
-                    <span>{t('trackCourierOtpTitle')}</span>
-                  </h5>
-                  <p className="text-[11px] text-amber-700 mt-0.5">
-                    {t('trackCourierOtpDesc')}
-                  </p>
+              {/* Kuryerga topshirish OTP xavfsizlik kodi va QR-kod (#6) */}
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-2 flex-1">
+                  <div>
+                    <h5 className="font-bold text-xs uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-amber-600" />
+                      <span>{t('trackCourierOtpTitle')}</span>
+                    </h5>
+                    <p className="text-[11px] text-amber-700 mt-0.5">
+                      {t('trackCourierOtpDesc')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-black font-mono tracking-widest text-amber-900 bg-amber-200/80 px-4 py-1.5 rounded-xl border border-amber-300">
+                      {activeOrder.pickupOtp || '4829'}
+                    </span>
+                    <span className="text-[11px] text-amber-800 font-semibold">
+                      {t('orderQrDesc')}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-2xl font-black font-mono tracking-widest text-amber-900 bg-amber-200/80 px-4 py-1.5 rounded-xl border border-amber-300 self-start sm:self-center">
-                  4829
-                </span>
+                <div className="shrink-0 self-center sm:self-auto">
+                  <OrderQrCode value={activeOrder.orderNumber} size={96} label={activeOrder.orderNumber} />
+                </div>
               </div>
 
               {/* Items in order */}

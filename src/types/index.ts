@@ -38,6 +38,29 @@ export interface Review {
   status?: 'approved' | 'pending' | 'rejected';
 }
 
+export interface ProductQuestion {
+  id: string;
+  productId: string;
+  userName: string;
+  question: string;
+  answer?: string;
+  answeredBy?: string;
+  answeredAt?: string;
+  createdAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  titleUz: string;
+  titleRu: string;
+  bodyUz: string;
+  bodyRu: string;
+  type: 'order' | 'promo' | 'cashback' | 'system';
+  read: boolean;
+  createdAt: string;
+  link?: string;
+}
+
 export type OnlinePaymentProvider = 'click' | 'payme' | 'uzumpay';
 
 export type InfoModalTopic =

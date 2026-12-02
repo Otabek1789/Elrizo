@@ -200,6 +200,9 @@ export const AdminPanel: React.FC = () => {
     updateProductStock,
     reviews,
     deleteReviewAdmin,
+    questions,
+    answerProductQuestion,
+    deleteProductQuestion,
     fetchProductsFromCloud,
     logoutUser,
     addToast,
@@ -219,6 +222,7 @@ export const AdminPanel: React.FC = () => {
   const [activeSection, setActiveSection] = useState<'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments' | 'settings'>('dashboard');
   const [isSendingBulkSms, setIsSendingBulkSms] = useState(false);
   const [isProcessingAutoDebit, setIsProcessingAutoDebit] = useState(false);
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'scoring_approved' | 'processing' | 'delivered'>('all');
@@ -768,58 +772,47 @@ export const AdminPanel: React.FC = () => {
         {/* Sidebar Brand Header */}
         {isSidebarCollapsed ? (
           <div className="p-3.5 flex flex-col items-center justify-center gap-2 border-b border-gray-100 dark:border-slate-800/80 shrink-0">
-            <motion.div 
-              whileHover={{ scale: 1.15, rotate: [0, -10, 10, 0] }}
-              whileTap={{ scale: 0.92 }}
+            <div 
               onClick={() => setIsSidebarCollapsed(false)}
               className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-slate-900 shadow-md shadow-amber-500/25 shrink-0 cursor-pointer"
               title="ELRIZO Admin (Kengaytirish)"
             >
               <Crown className="w-5 h-5 fill-slate-950 text-slate-950" />
-            </motion.div>
-            <motion.button
-              whileHover={{ scale: 1.25, x: 2 }}
-              whileTap={{ scale: 0.85 }}
+            </div>
+            <button
+              type="button"
               onClick={() => setIsSidebarCollapsed(false)}
               className="p-1 rounded-lg text-gray-400 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-700/60 transition-colors"
               title="Kengaytirish"
             >
               <ChevronRight className="w-4 h-4" />
-            </motion.button>
+            </button>
           </div>
         ) : (
           <div className="p-4 flex items-center justify-between border-b border-gray-100 dark:border-slate-800/80 shrink-0">
             <div className="flex items-center gap-3 overflow-hidden">
-              <motion.div 
-                whileHover={{ rotate: [0, -12, 12, -6, 6, 0], scale: 1.15 }}
-                animate={{ y: [0, -2, 0] }}
-                transition={{ repeat: Infinity, duration: 4, ease: 'easeInOut' }}
-                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-slate-900 shadow-md shadow-amber-500/25 shrink-0 cursor-pointer"
+              <div 
+                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-slate-900 shadow-md shadow-amber-500/25 shrink-0"
               >
                 <Crown className="w-5 h-5 fill-slate-950 text-slate-950" />
-              </motion.div>
-              <motion.div 
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="flex flex-col truncate"
-              >
+              </div>
+              <div className="flex flex-col truncate">
                 <span className="text-sm font-black text-gray-900 dark:text-white tracking-wide">ELRIZO ADMIN</span>
                 <span className="text-[10px] text-amber-600 dark:text-amber-400 font-extrabold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   Super Administrator
                 </span>
-              </motion.div>
+              </div>
             </div>
 
-            <motion.button
-              whileHover={{ scale: 1.2 }}
-              whileTap={{ scale: 0.85 }}
+            <button
+              type="button"
               onClick={() => setIsSidebarCollapsed(true)}
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-700/60 transition-colors"
               title="Kichraytirish"
             >
               <ChevronLeft className="w-4 h-4" />
-            </motion.button>
+            </button>
           </div>
         )}
 
@@ -1061,16 +1054,11 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
             
-            <motion.div 
-              animate={{ 
-                scale: [1, 1.1, 1],
-                boxShadow: ['0 0 0 rgba(245, 158, 11, 0)', '0 0 16px rgba(245, 158, 11, 0.5)', '0 0 0 rgba(245, 158, 11, 0)']
-              }}
-              transition={{ repeat: Infinity, duration: 2.5 }}
-              className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center shadow-md select-none cursor-pointer"
+            <div 
+              className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center shadow-md select-none"
             >
               <Crown className="w-5 h-5 text-slate-950" />
-            </motion.div>
+            </div>
           </div>
         </header>
 
@@ -2189,6 +2177,79 @@ export const AdminPanel: React.FC = () => {
                       );
                     })
                   )
+                  )}
+                </div>
+
+                {/* Q&A Moderation Panel (#5) */}
+                <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                    <div>
+                      <h3 className="text-sm font-black text-gray-900">
+                        Savol-javoblar (Mijozlar savollari)
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Mahsulot sahifasidan yuborilgan savollarga rasmiy javob yozing
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-bold">
+                      {Object.values(questions).reduce((s, l) => s + l.length, 0)} ta
+                    </span>
+                  </div>
+
+                  {Object.values(questions).every(list => list.length === 0) ? (
+                    <div className="py-6 text-center text-xs text-gray-400">
+                      Hozircha mijozlardan savollar kelib tushmagan
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {Object.entries(questions).flatMap(([pId, qList]) =>
+                        qList.map((q) => {
+                          const prod = products.find((p) => p.id === pId);
+                          const draftValue = questionDrafts[q.id] ?? q.answer ?? '';
+                          return (
+                            <div key={q.id} className="p-4 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-xs text-gray-900">{q.userName}</span>
+                                  <span className="text-[10px] bg-purple-100 text-purple-800 font-bold px-2 py-0.5 rounded-full">
+                                    {prod?.title || pId}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteProductQuestion(pId, q.id)}
+                                  className="text-xs text-rose-600 hover:underline font-bold cursor-pointer"
+                                >
+                                  O'chirish
+                                </button>
+                              </div>
+                              <p className="text-xs font-semibold text-gray-800">{q.question}</p>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  value={draftValue}
+                                  onChange={(e) =>
+                                    setQuestionDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
+                                  }
+                                  placeholder="Rasmiy javobingizni kiriting..."
+                                  className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs text-gray-900 outline-none focus:border-uzum-primary"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!draftValue.trim()) return;
+                                    answerProductQuestion(pId, q.id, draftValue);
+                                  }}
+                                  className="px-4 py-2 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                                >
+                                  {q.answer ? 'Javobni yangilash' : 'Javob yuborish'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   )}
                 </div>
               </motion.div>
