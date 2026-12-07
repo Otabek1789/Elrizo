@@ -396,7 +396,7 @@ export const OrderTrackingModal: React.FC = () => {
                 <div className="rounded-2xl border border-blue-200 bg-gradient-to-b from-blue-50/70 to-indigo-50/50 p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                      <Truck className="w-4 h-4 text-blue-600 animate-bounce" />
+                      <Truck className="w-4 h-4 text-blue-600" />
                       <span>{t('trackCourierLiveTitle')}</span>
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
@@ -415,7 +415,6 @@ export const OrderTrackingModal: React.FC = () => {
                         stroke="#38bdf8"
                         strokeWidth="3"
                         strokeDasharray="6 6"
-                        className="animate-pulse"
                       />
                     </svg>
 
@@ -428,7 +427,7 @@ export const OrderTrackingModal: React.FC = () => {
                     </div>
 
                     {/* Courier Moving Indicator */}
-                    <div className="absolute left-1/2 top-10 -translate-x-1/2 flex flex-col items-center animate-pulse">
+                    <div className="absolute left-1/2 top-10 -translate-x-1/2 flex flex-col items-center">
                       <div className="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg ring-4 ring-emerald-500/30">
                         <Truck className="w-4 h-4" />
                       </div>

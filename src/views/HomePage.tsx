@@ -108,7 +108,7 @@ export const HomePage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="p-1.5 rounded-xl bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
-                <Flame className="w-5 h-5 fill-rose-500 text-rose-500 animate-pulse" />
+                <Flame className="w-5 h-5 fill-rose-500 text-rose-500" />
               </div>
               <div>
                 <h2 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white tracking-tight">
@@ -257,8 +257,8 @@ export const HomePage: React.FC = () => {
           <ArrowRight className="w-4 h-4" />
         </Link>
 
-        {/* Ambient background blur */}
-        <div className="absolute -right-20 -top-20 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none" />
+        {/* Ambient background accent */}
+        <div className="absolute -right-20 -top-20 w-80 h-80 bg-white/10 rounded-full pointer-events-none" />
       </div>
     </div>
   );

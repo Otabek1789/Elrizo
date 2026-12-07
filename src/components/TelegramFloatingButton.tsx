@@ -14,12 +14,13 @@ export const TelegramFloatingButton: React.FC = () => {
       <AnimatePresence>
         {showTooltip && (
           <motion.div
-            initial={{ opacity: 0, x: 10, scale: 0.9 }}
+            initial={{ opacity: 0, x: 10, scale: 0.95 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 10, scale: 0.9 }}
+            exit={{ opacity: 0, x: 10, scale: 0.95 }}
+            transition={{ duration: 0.15 }}
             className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-gray-800 shadow-xl border border-sky-200 text-xs font-bold"
           >
-            <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping" />
+            <span className="w-2 h-2 rounded-full bg-sky-500" />
             <span>
               {language === 'ru' 
                 ? 'Наш Telegram-бот: @elrizo_bot' 
@@ -30,26 +31,23 @@ export const TelegramFloatingButton: React.FC = () => {
       </AnimatePresence>
 
       {/* Floating Action Button */}
-      <motion.a
+      <a
         href="https://t.me/elrizo_bot"
         target="_blank"
         rel="noopener noreferrer"
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
-        whileHover={{ scale: 1.1, y: -3 }}
-        whileTap={{ scale: 0.92 }}
-        className="relative p-3.5 sm:p-4 rounded-full bg-gradient-to-tr from-[#229ED9] via-[#2AABEE] to-[#39b7f5] text-white shadow-xl shadow-sky-500/35 hover:shadow-sky-500/50 flex items-center justify-center border-2 border-white/40 backdrop-blur-sm cursor-pointer group"
+        className="relative p-3.5 sm:p-4 rounded-full bg-gradient-to-tr from-[#229ED9] via-[#2AABEE] to-[#39b7f5] text-white shadow-xl shadow-sky-500/35 hover:shadow-sky-500/50 flex items-center justify-center border-2 border-white/50 cursor-pointer group transition-all duration-200 hover:scale-105 hover:-translate-y-0.5 active:scale-95"
         title="Telegram Bot: @elrizo_bot"
       >
-        {/* Pulse beacon */}
-        <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
-          <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-sky-300 border border-white" />
+        {/* Online indicator dot */}
+        <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3">
+          <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400 border-2 border-white" />
         </span>
 
         {/* Telegram paper plane icon */}
         <Send className="w-5 h-5 -rotate-12 group-hover:scale-110 transition-transform" />
-      </motion.a>
+      </a>
     </div>
   );
 };

@@ -23,7 +23,6 @@ import {
   LayoutDashboard,
   BarChart3,
   MapPin,
-  Settings,
   ChevronRight,
   LogOut,
   Sparkles,
@@ -219,7 +218,7 @@ export const AdminPanel: React.FC = () => {
     processAutoDebitBatch
   } = useStore();
 
-  const [activeSection, setActiveSection] = useState<'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments' | 'settings'>('dashboard');
+  const [activeSection, setActiveSection] = useState<'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments'>('dashboard');
   const [isSendingBulkSms, setIsSendingBulkSms] = useState(false);
   const [isProcessingAutoDebit, setIsProcessingAutoDebit] = useState(false);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
@@ -227,7 +226,6 @@ export const AdminPanel: React.FC = () => {
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'scoring_approved' | 'processing' | 'delivered'>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [isRefreshingCache, setIsRefreshingCache] = useState(false);
   const [copiedRegion, setCopiedRegion] = useState<string | null>(null);
   const [activeChartPoint, setActiveChartPoint] = useState<ChartPoint | null>(null);
   const [chartTimeframe, setChartTimeframe] = useState<'1m' | '6m' | '1y'>('1y');
@@ -647,30 +645,6 @@ export const AdminPanel: React.FC = () => {
     });
   };
 
-  const handleRefreshCache = async () => {
-    setIsRefreshingCache(true);
-    try {
-      const remoteOrders = await fetchOrdersFromSupabase();
-      const localOrders = useStore.getState().orders;
-      if (remoteOrders && remoteOrders.length > 0) {
-        const merged = [...remoteOrders];
-        for (const local of localOrders) {
-          if (!merged.some(m => (m.contractNumber && m.contractNumber === local.contractNumber) || m.id === local.id)) {
-            merged.push(local);
-          }
-        }
-        useStore.setState({ orders: merged });
-        addToast(language === 'ru' ? `${merged.length} заявок успешно синхронизировано!` : `${merged.length} ta ariza (LocalStorage + Cloud) muvaffaqiyatli sinxronlashtirildi!`, 'success');
-      } else {
-        addToast(language === 'ru' ? `Сохранено ${localOrders.length} локальных заявок` : `LocalStorage dagi ${localOrders.length} ta ariza saqlandi`, 'info');
-      }
-    } catch {
-      addToast(language === 'ru' ? 'Ошибка синхронизации' : 'Sinxronizatsiyada xatolik', 'error');
-    } finally {
-      setIsRefreshingCache(false);
-    }
-  };
-
   const handleCreatePromo = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = newPromo.code.trim().toUpperCase();
@@ -709,7 +683,7 @@ export const AdminPanel: React.FC = () => {
   };
 
   interface NavItem {
-    id: 'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments' | 'settings';
+    id: 'dashboard' | 'applications' | 'debtors' | 'reviews' | 'analytics' | 'products' | 'telegram' | 'promos' | 'coordinates' | 'customers' | 'payments';
     labelUz: string;
     labelRu: string;
     labelEn: string;
@@ -756,7 +730,6 @@ export const AdminPanel: React.FC = () => {
       items: [
         { id: 'customers', labelUz: 'Mijozlar CRM', labelRu: 'Клиенты CRM', labelEn: 'Customers CRM', icon: Users },
         { id: 'payments', labelUz: "To'lovlar (Payme & Click)", labelRu: "Оплата (Payme & Click)", labelEn: "Payments", icon: CreditCard, iconColor: 'text-teal-500' },
-        { id: 'settings', labelUz: 'Tizim Sozlamalari', labelRu: 'Настройки', labelEn: 'Settings', icon: Settings },
       ],
     },
   ];
@@ -899,7 +872,7 @@ export const AdminPanel: React.FC = () => {
                     <Activity className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                     {language === 'ru' ? 'Сводка данных' : "Tezkor ko'rsatkichlar"}
                   </span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-center">
@@ -936,7 +909,7 @@ export const AdminPanel: React.FC = () => {
             >
               <div className="text-gray-500 dark:text-slate-400">Tizim holati:</div>
               <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <span>Supabase Cloud Online</span>
               </div>
             </motion.div>
@@ -995,35 +968,30 @@ export const AdminPanel: React.FC = () => {
                 {activeSection === 'telegram' && (language === 'ru' ? 'Публикация товаров в Telegram' : "Tovarlarni Telegramga Tashlash & Marketing")}
                 {activeSection === 'customers' && (language === 'ru' ? 'База клиентов (CRM)' : 'Mijozlar Portfeli va Skoring Tahlili')}
                 {activeSection === 'payments' && (language === 'ru' ? 'Платежные системы (Payme & Click)' : "To'lov Tizimlari Sozlamalari (Payme & Click)")}
-                {activeSection === 'settings' && (language === 'ru' ? 'Настройки системы' : 'Platforma va Supabase Sozlamalari')}
               </motion.h2>
             </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
             {/* Live Digital Clock Badge */}
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
+            <div 
               className="h-9 hidden lg:flex items-center gap-1.5 px-3 rounded-xl bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-mono font-bold text-gray-700 dark:text-slate-300 shadow-xs"
             >
-              <Clock className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 animate-spin" style={{ animationDuration: '20s' }} />
+              <Clock className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
               <span>{currentTime}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-            </motion.div>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            </div>
 
             {/* Notification Bell with exact square w-9 h-9 and centered icon */}
-            <motion.button 
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="admin-bell-btn relative w-9 h-9 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-300 border border-gray-200 dark:border-slate-700 flex items-center justify-center cursor-pointer shadow-xs transition-colors shrink-0"
+            <button
+              type="button"
+              className="admin-bell-btn relative w-9 h-9 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-300 border border-gray-200 dark:border-slate-700 flex items-center justify-center cursor-pointer shadow-xs transition-all active:scale-95 shrink-0"
               onClick={() => addToast("Yangi arizalar va tizim xabarnomalari o'z vaqtida yetkazilmoqda", 'info')}
               title={language === 'ru' ? 'Уведомления' : 'Bildirishnomalar'}
             >
               <Bell className="w-4 h-4 admin-bell-icon" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500 animate-ping" />
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
-            </motion.button>
+            </button>
 
             {/* Language Switcher */}
             <div className="h-9 flex items-center bg-gray-100 dark:bg-slate-800 p-1 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold shadow-xs">
@@ -1194,7 +1162,7 @@ export const AdminPanel: React.FC = () => {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-black text-gray-900 dark:text-white flex items-center gap-2">
-                          <Activity className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-pulse" />
+                          <Activity className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                           <span>{language === 'ru' ? 'Динамика рассрочки (2026)' : "Nasiya Savdo O'sish Dinamikasi (2026)"}</span>
                         </h3>
                         <p className="text-xs text-gray-500 dark:text-slate-400">
@@ -1225,15 +1193,11 @@ export const AdminPanel: React.FC = () => {
                           ))}
                         </div>
 
-                        <motion.span 
-                          key={chartTimeframe}
-                          initial={{ scale: 0.9 }}
-                          animate={{ scale: [1, 1.06, 1] }}
-                          transition={{ repeat: Infinity, duration: 2 }}
+                        <span
                           className="text-xs font-bold bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 px-3 py-1 rounded-full border border-purple-200 dark:border-purple-500/30 shadow-xs"
                         >
                           {currentChartData.growth} {language === 'ru' ? 'Рост' : "O'sish"}
-                        </motion.span>
+                        </span>
                       </div>
                     </div>
 
@@ -1323,15 +1287,13 @@ export const AdminPanel: React.FC = () => {
                                 onMouseLeave={() => setActiveChartPoint(null)}
                                 className="cursor-pointer"
                               />
-                              {/* Animated pulsing outer halo */}
-                              <motion.circle
+                              {/* Outer halo */}
+                              <circle
                                 cx={pt.cx}
                                 cy={pt.cy}
                                 r="12"
                                 fill="#8B5CF6"
-                                opacity="0.25"
-                                animate={{ scale: [1, 1.4, 1], opacity: [0.15, 0.35, 0.15] }}
-                                transition={{ repeat: Infinity, duration: 2.5, delay: idx * 0.2 }}
+                                opacity="0.18"
                                 className="pointer-events-none"
                               />
                             </g>
@@ -1483,7 +1445,7 @@ export const AdminPanel: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-3 h-3 rounded-full bg-emerald-500 animate-ping" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                       <h3 className="text-sm font-black text-gray-900 dark:text-white">
                         {language === 'ru' ? 'Лента заявок (Последние заказы)' : 'Jonli Nasiya Oqimi (Oxirgi buyurtmalar)'}
                       </h3>
@@ -1581,7 +1543,7 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h3 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
-                        <Globe className="w-5 h-5 text-emerald-500 dark:text-emerald-400 animate-spin" style={{ animationDuration: '10s' }} />
+                        <Globe className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
                         <span>{language === 'ru' ? 'Координаты рассрочки по регионам Узбекистана' : "O'zbekiston Viloyatlari bo'yicha Nasiya Koordinatalari"}</span>
                       </h3>
                       <p className="text-xs text-gray-500 dark:text-slate-400">
@@ -1589,7 +1551,7 @@ export const AdminPanel: React.FC = () => {
                       </p>
                     </div>
                     <span className="text-xs bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold px-3 py-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       <span>
                         {totalOrdersCount > 0 
                           ? (language === 'ru' 
@@ -3518,164 +3480,6 @@ export const AdminPanel: React.FC = () => {
                       Sizga berilgan <strong>Merchant ID</strong> va <strong>Secret Key</strong> kalitlarini yuqoridagi kataklarga yozib, <strong>«Sozlamalarni saqlash»</strong> tugmasini bosing. Shundan so'ng mijozlar to'lagan barcha pullar to'g'ridan-to'g'ri bank hisob raqamingizga tushadi!
                     </li>
                   </ol>
-                </div>
-              </motion.div>
-            )}
-
-            {/* SECTION: SETTINGS */}
-            {activeSection === 'settings' && (
-              <motion.div 
-                key="settings"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.25 }}
-                className="p-6 rounded-3xl bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-slate-700 shadow-sm dark:shadow-xl space-y-4 max-w-xl transition-colors"
-              >
-                <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                  <Settings className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                  <span>{language === 'ru' ? 'Настройки системы и безопасности' : 'Tizim va Xavfsizlik Sozlamalari'}</span>
-                </h3>
-                <div className="space-y-3 text-xs">
-                  <motion.div 
-                    whileHover={{ scale: 1.01 }}
-                    className="p-4 bg-gray-50 dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 flex justify-between items-center"
-                  >
-                    <div>
-                      <div className="font-bold text-gray-900 dark:text-white">Supabase Cloud Database</div>
-                      <div className="text-gray-500 dark:text-slate-400 text-[11px] font-mono">bdpmekcxbfeydodkyrbn.supabase.co</div>
-                    </div>
-                    <span className="text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-xl border border-emerald-200 dark:border-emerald-500/20 flex items-center gap-1.5 shadow-xs">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                      <span>{language === 'ru' ? 'Подключено' : 'Ulangan'}</span>
-                    </span>
-                  </motion.div>
-
-                  {/* Telegram Bot Integratsiyasi */}
-                  <motion.div 
-                    whileHover={{ scale: 1.005 }}
-                    className="p-5 bg-gradient-to-br from-sky-50/70 via-blue-50/50 to-indigo-50/40 dark:from-slate-900 dark:via-sky-950/20 dark:to-slate-800/80 rounded-2xl border border-sky-200 dark:border-sky-800/50 space-y-3.5 shadow-xs"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#229ED9] to-[#2AABEE] text-white flex items-center justify-center font-bold text-xs shadow-md shadow-sky-500/25">
-                          <Send className="w-4 h-4 -rotate-12" />
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-gray-900 dark:text-white text-sm flex items-center gap-2">
-                            <span>Telegram Bot Integratsiyasi</span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 font-bold">
-                              @{TELEGRAM_BOT_USERNAME}
-                            </span>
-                          </div>
-                          <div className="text-gray-500 dark:text-slate-400 text-[11px]">
-                            Yangi buyurtmalar va arizalar admin chatiga real-vaqtda yuboriladi
-                          </div>
-                        </div>
-                      </div>
-
-                      <span className="text-xs px-2.5 py-1 rounded-xl font-bold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/20 flex items-center gap-1.5 w-fit shadow-xs">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                        <span>Faol ulandi</span>
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                      <div className="p-3 bg-white/90 dark:bg-slate-800/90 rounded-xl border border-sky-100 dark:border-slate-700/80 space-y-1">
-                        <div className="text-gray-400 dark:text-slate-400 text-[10px] font-bold uppercase tracking-wider">
-                          Admin Chat ID
-                        </div>
-                        <div className="font-mono font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                          <span>{TELEGRAM_ADMIN_CHAT_ID}</span>
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-sans font-bold">✓ Biriktirilgan</span>
-                        </div>
-                      </div>
-
-                      <div className="p-3 bg-white/90 dark:bg-slate-800/90 rounded-xl border border-sky-100 dark:border-slate-700/80 space-y-1">
-                        <div className="text-gray-400 dark:text-slate-400 text-[10px] font-bold uppercase tracking-wider">
-                          Bot Foydalanuvchi nomi
-                        </div>
-                        <div className="font-mono font-bold text-sky-600 dark:text-sky-400 flex items-center gap-1">
-                          <a 
-                            href={`https://t.me/${TELEGRAM_BOT_USERNAME}`} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="hover:underline flex items-center gap-1"
-                          >
-                            <span>@{TELEGRAM_BOT_USERNAME}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Test Button & Guide */}
-                    <div className="pt-2 border-t border-sky-100 dark:border-slate-700/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                      <div className="text-[11px] text-gray-500 dark:text-slate-400 leading-snug">
-                        💡 <b>Muhim eslatma:</b> Xabarlar kelishi uchun Telegram'da <a href={`https://t.me/${TELEGRAM_BOT_USERNAME}`} target="_blank" rel="noopener noreferrer" className="text-sky-600 dark:text-sky-400 font-bold hover:underline">@{TELEGRAM_BOT_USERNAME}</a> ga kirib <b>«Start»</b> tugmasini bosgan bo'lishingiz kerak.
-                      </div>
-
-                      <motion.button
-                        whileHover={{ scale: 1.03 }}
-                        whileTap={{ scale: 0.97 }}
-                        type="button"
-                        disabled={isTestingTelegram}
-                        onClick={handleTestTelegram}
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#229ED9] to-[#2AABEE] hover:from-[#1b8bc2] hover:to-[#229ED9] text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/25 transition-all shrink-0 cursor-pointer disabled:opacity-60"
-                      >
-                        {isTestingTelegram ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Yuborilmoqda...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Send className="w-3.5 h-3.5 -rotate-12" />
-                            <span>Test xabar yuborish</span>
-                          </>
-                        )}
-                      </motion.button>
-                    </div>
-
-                    {telegramTestResult && (
-                      <div className={`p-2.5 rounded-xl text-xs font-medium flex items-center gap-2 ${
-                        telegramTestResult.success 
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' 
-                          : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                      }`}>
-                        {telegramTestResult.success ? (
-                          <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                        ) : (
-                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                        )}
-                        <span>{telegramTestResult.message}</span>
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <motion.div 
-                    whileHover={{ scale: 1.01 }}
-                    className="p-4 bg-gray-50 dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-gray-900 dark:text-white">LocalStorage Kesh (elrizo_store_v3)</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">Faol</span>
-                      </div>
-                      <div className="text-gray-500 dark:text-slate-400 text-xs mt-0.5">
-                        Brauzerda saqlangan: <strong className="text-purple-600 dark:text-purple-400">{products.length}</strong> ta tovar, <strong className="text-purple-600 dark:text-purple-400">{orders.length}</strong> ta ariza, <strong className="text-purple-600 dark:text-purple-400">{promoCodes.length}</strong> ta promokod.
-                      </div>
-                    </div>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={handleRefreshCache}
-                      className="px-3.5 py-1.5 bg-uzum-primary hover:bg-[#520080] text-white rounded-xl font-bold transition-all flex items-center gap-1.5 shadow-sm text-xs cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCache ? 'animate-spin' : ''}`} />
-                      <span>{language === 'ru' ? 'Синхронизировать' : 'Sinxronlash'}</span>
-                    </motion.button>
-                  </motion.div>
                 </div>
               </motion.div>
             )}

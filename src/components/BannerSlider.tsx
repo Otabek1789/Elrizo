@@ -149,12 +149,12 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
           className={`absolute inset-0 w-full h-full bg-gradient-to-r ${banner.gradient} text-white p-4 sm:p-10 md:p-14 flex items-center justify-between cursor-pointer overflow-hidden`}
           style={{ touchAction: 'pan-y' }}
         >
-          {/* Orqa fondagi ambient nur */}
-          <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none" />
+          {/* Orqa fondagi yengil nur */}
+          <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-white/10 rounded-full pointer-events-none" />
 
           {/* Chap matn qismi */}
           <div className="max-w-xl z-10 space-y-2 sm:space-y-4">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full bg-white/20 backdrop-blur-md text-amber-300 font-extrabold text-[10px] sm:text-xs tracking-wider uppercase shadow-sm">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full bg-white/20 text-amber-300 font-extrabold text-[10px] sm:text-xs tracking-wider uppercase shadow-sm">
               <Sparkles className="w-3.5 h-3.5" />
               <span>{localizedBanner.badge}</span>
             </div>
@@ -183,7 +183,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
 
           {/* O'ng rasm qismi - Shaffof (PNG/WebP) original tovar rasmi */}
           <div className="hidden sm:flex sm:w-1/3 md:w-5/12 h-full z-10 relative items-center justify-center p-2 sm:p-4">
-            <div className="w-full max-w-[280px] sm:max-w-[340px] md:max-w-[400px] h-44 sm:h-56 md:h-64 lg:h-72 flex items-center justify-center transform group-hover:scale-105 transition-transform duration-500">
+            <div className="w-full max-w-[280px] sm:max-w-[340px] md:max-w-[400px] h-44 sm:h-56 md:h-64 lg:h-72 flex items-center justify-center transform group-hover:scale-105 transition-transform duration-300">
               <img
                 src={banner.image}
                 alt={localizedBanner.title}
@@ -201,7 +201,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
           e.stopPropagation();
           paginate(-1);
         }}
-        className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/90 hover:bg-white text-gray-800 shadow-md backdrop-blur-sm flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer opacity-0 group-hover:opacity-100 hidden sm:flex"
+        className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/95 hover:bg-white text-gray-800 shadow-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer opacity-0 group-hover:opacity-100 hidden sm:flex"
         aria-label={language === 'ru' ? 'Предыдущий слайд' : 'Oldingi slayd'}
       >
         <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
@@ -213,14 +213,14 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
           e.stopPropagation();
           paginate(1);
         }}
-        className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/90 hover:bg-white text-gray-800 shadow-md backdrop-blur-sm flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer opacity-0 group-hover:opacity-100 hidden sm:flex"
+        className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/95 hover:bg-white text-gray-800 shadow-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer opacity-0 group-hover:opacity-100 hidden sm:flex"
         aria-label={language === 'ru' ? 'Следующий слайд' : 'Keyingi slayd'}
       >
         <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
       </button>
 
       {/* Uzum.uz uslubidagi pastki indikator nuqtalar (faol nuqta kengayadi) */}
-      <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 sm:gap-2 z-20 px-3 py-1.5 rounded-full bg-black/25 backdrop-blur-md shadow-sm">
+      <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 sm:gap-2 z-20 px-3 py-1.5 rounded-full bg-black/30 shadow-sm">
         {PROMO_BANNERS.map((_, idx) => (
           <button
             key={idx}
