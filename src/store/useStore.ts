@@ -480,7 +480,10 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           products: [newProduct, ...state.products],
         }));
-        get().addToast("Yangi mahsulot muvaffaqiyatli qo'shildi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Новый товар успешно добавлен' : "Yangi mahsulot muvaffaqiyatli qo'shildi",
+          'success'
+        );
 
         try {
           await saveProductToSupabase(newProduct);
@@ -495,7 +498,10 @@ export const useStore = create<StoreState>()(
             p.id === productId ? { ...p, ...updates } : p
           ),
         }));
-        get().addToast("Mahsulot muvaffaqiyatli tahrirlandi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Товар успешно обновлён' : 'Mahsulot muvaffaqiyatli tahrirlandi',
+          'success'
+        );
 
         try {
           await updateProductInSupabase(productId, updates);
@@ -508,7 +514,10 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           products: state.products.filter((p) => p.id !== productId),
         }));
-        get().addToast("Mahsulot o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Товар удалён' : "Mahsulot o'chirildi",
+          'info'
+        );
 
         try {
           await deleteProductFromSupabase(productId);
@@ -571,9 +580,12 @@ export const useStore = create<StoreState>()(
             ];
           }
 
-          const cleanTitle = product.title?.trim() || "Tovar";
+          const cleanTitle = product.title?.trim() || (get().language === 'ru' ? 'Товар' : 'Tovar');
           const displayTitle = cleanTitle.length > 32 ? `${cleanTitle.slice(0, 32)}...` : cleanTitle;
-          get().addToast(`«${displayTitle}» savatchaga qo'shildi!`, 'success');
+          get().addToast(
+            get().language === 'ru' ? `«${displayTitle}» добавлен в корзину!` : `«${displayTitle}» savatchaga qo'shildi!`,
+            'success'
+          );
           return { cart: updatedCart, isCartOpen: false };
         });
       },
@@ -741,7 +753,10 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           promoCodes: [promo, ...state.promoCodes],
         }));
-        get().addToast(`Promokod "${promo.code}" muvaffaqiyatli qo'shildi!`, 'success');
+        get().addToast(
+          get().language === 'ru' ? `Промокод "${promo.code}" успешно добавлен!` : `Promokod "${promo.code}" muvaffaqiyatli qo'shildi!`,
+          'success'
+        );
       },
 
       togglePromoCode: (id: string) => {
@@ -757,7 +772,10 @@ export const useStore = create<StoreState>()(
           promoCodes: state.promoCodes.filter((p) => p.id !== id),
           appliedPromoCode: state.appliedPromoCode?.id === id ? null : state.appliedPromoCode,
         }));
-        get().addToast("Promokod o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Промокод удалён' : "Promokod o'chirildi",
+          'info'
+        );
       },
 
       getDiscountAmount: () => {
@@ -805,7 +823,9 @@ export const useStore = create<StoreState>()(
           const product = state.products.find((p) => p.id === productId);
           if (product) {
             get().addToast(
-              exists ? "Sevimlilardan o'chirildi" : "Sevimlilarga qo'shildi",
+              exists
+                ? (state.language === 'ru' ? 'Удалено из избранного' : "Sevimlilardan o'chirildi")
+                : (state.language === 'ru' ? 'Добавлено в избранное' : "Sevimlilarga qo'shildi"),
               'info'
             );
           }
@@ -1047,7 +1067,10 @@ export const useStore = create<StoreState>()(
           type: 'order',
           link: '/profile',
         });
-        get().addToast(`Ariza holati yangilandi: ${newStatus}`, 'info');
+        get().addToast(
+          get().language === 'ru' ? `Статус заявки обновлён: ${newStatus}` : `Ariza holati yangilandi: ${newStatus}`,
+          'info'
+        );
       },
 
       deleteOrder: (orderId) => {
@@ -1058,12 +1081,18 @@ export const useStore = create<StoreState>()(
         if (order?.contractNumber) {
           deleteOrderFromSupabase(order.contractNumber).catch(() => {});
         }
-        get().addToast("Ariza o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Заявка удалена' : "Ariza o'chirildi",
+          'info'
+        );
       },
 
       clearAllOrders: () => {
         set({ orders: [] });
-        get().addToast("Barcha test buyurtmalar tozalandi (0 ta)", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'История заказов очищена (0)' : "Barcha test buyurtmalar tozalandi (0 ta)",
+          'info'
+        );
       },
 
       // ── Debtors (Nasiya qaydlari) ──────────────────────────────────────────
@@ -1074,7 +1103,10 @@ export const useStore = create<StoreState>()(
             d.id === debtorId ? { ...d, status: 'paid' as const } : d
           ),
         }));
-        get().addToast("To'lov qabul qilindi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Оплата подтверждена' : "To'lov qabul qilindi",
+          'success'
+        );
       },
       updateDebtorSmsSent: (debtorId: string) => {
         set((state) => ({
@@ -1170,7 +1202,10 @@ export const useStore = create<StoreState>()(
             ),
           },
         }));
-        get().addToast("Savolga javob saqlandi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Ответ на вопрос сохранён' : 'Savolga javob saqlandi',
+          'success'
+        );
       },
       deleteProductQuestion: (productId: string, questionId: string) => {
         set((state) => ({
@@ -1179,7 +1214,10 @@ export const useStore = create<StoreState>()(
             [productId]: (state.questions[productId] || []).filter((q) => q.id !== questionId),
           },
         }));
-        get().addToast("Savol o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Вопрос удалён' : "Savol o'chirildi",
+          'info'
+        );
       },
 
       // ── Notifications Center ───────────────────────────────────────────────
@@ -1259,15 +1297,26 @@ export const useStore = create<StoreState>()(
           saveUserProfileToSupabase(userObj).catch(() => {});
 
           if (isAdmin) {
-            get().addToast(`Xush kelibsiz Administrator Otabek Jo'rayev! Admin panel ochildi`, 'success');
+            get().addToast(
+              get().language === 'ru'
+                ? 'Добро пожаловать, Администратор! Админ-панель открыта'
+                : "Xush kelibsiz Administrator Otabek Jo'rayev! Admin panel ochildi",
+              'success'
+            );
             set({ activePage: 'admin' });
           } else {
-            get().addToast(`Xush kelibsiz, ${userObj.fullName}!`, 'success');
+            get().addToast(
+              get().language === 'ru' ? `Добро пожаловать, ${userObj.fullName}!` : `Xush kelibsiz, ${userObj.fullName}!`,
+              'success'
+            );
           }
 
           return { success: true };
         } else {
-          get().addToast(res.error || "Email yoki parol xato", 'error');
+          get().addToast(
+            res.error || (get().language === 'ru' ? 'Неверный email или пароль' : 'Email yoki parol xato'),
+            'error'
+          );
           return { success: false, error: res.error };
         }
       },
@@ -1289,7 +1338,10 @@ export const useStore = create<StoreState>()(
         }
         signOutFromSupabase();
         set({ user: null, activePage: 'home', appliedPromoCode: null });
-        get().addToast('Tizimdan chiqildi', 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Вы вышли из системы' : 'Tizimdan chiqildi',
+          'info'
+        );
       },
 
       updateUserProfile: (updates: Partial<User>) => {
@@ -1315,7 +1367,10 @@ export const useStore = create<StoreState>()(
           console.error("Local storage error:", e);
         }
 
-        get().addToast("Profil ma'lumotlari muvaffaqiyatli saqlandi!", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Данные профиля успешно сохранены!' : "Profil ma'lumotlari muvaffaqiyatli saqlandi!",
+          'success'
+        );
       },
 
       // Supabase Connection Status & Real-time Orders Sync
@@ -1404,16 +1459,27 @@ export const useStore = create<StoreState>()(
       addToComparison: (productId: string) => {
         const { comparisonList, products } = get();
         if (comparisonList.includes(productId)) {
-          get().addToast("Ushbu mahsulot allaqachon taqqoslashga qo'shilgan", 'info');
+          get().addToast(
+            get().language === 'ru' ? 'Этот товар уже добавлен к сравнению' : "Ushbu mahsulot allaqachon taqqoslashga qo'shilgan",
+            'info'
+          );
           return;
         }
         if (comparisonList.length >= 4) {
-          get().addToast("Bir vaqtda ko'pi bilan 4 ta mahsulotni taqqoslash mumkin", 'warning');
+          get().addToast(
+            get().language === 'ru' ? 'Можно сравнивать максимум 4 товара одновременно' : "Bir vaqtda ko'pi bilan 4 ta mahsulotni taqqoslash mumkin",
+            'warning'
+          );
           return;
         }
         const product = products.find(p => p.id === productId);
         set({ comparisonList: [...comparisonList, productId] });
-        get().addToast(`"${product?.title.slice(0, 25)}..." taqqoslashga qo'shildi`, 'success');
+        get().addToast(
+          get().language === 'ru'
+            ? `"${product?.title.slice(0, 25)}..." добавлен к сравнению`
+            : `"${product?.title.slice(0, 25)}..." taqqoslashga qo'shildi`,
+          'success'
+        );
       },
       removeFromComparison: (productId: string) => {
         set((state) => ({
@@ -1455,7 +1521,10 @@ export const useStore = create<StoreState>()(
           console.warn("Supabase saveReview error:", e);
         });
 
-        get().addToast("Sharhingiz qabul qilindi va chop etildi! Rahmat!", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Ваш отзыв принят и опубликован! Спасибо!' : 'Sharhingiz qabul qilindi va chop etildi! Rahmat!',
+          'success'
+        );
       },
 
       deleteReviewAdmin: (productId: string, reviewId: string) => {
@@ -1471,7 +1540,10 @@ export const useStore = create<StoreState>()(
         deleteReviewFromSupabase(reviewId).catch((e) =>
           console.warn('Supabase deleteReview error:', e)
         );
-        get().addToast("Sharh muvaffaqiyatli o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Отзыв успешно удалён' : "Sharh muvaffaqiyatli o'chirildi",
+          'info'
+        );
       },
 
       // Stock Management
@@ -1489,7 +1561,10 @@ export const useStore = create<StoreState>()(
             return p;
           }),
         }));
-        get().addToast("Tovar qoldig'i yangilandi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Остаток товара обновлён' : "Tovar qoldig'i yangilandi",
+          'success'
+        );
       },
 
       // User Cards & Auto-Debit
@@ -1523,13 +1598,19 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           userCards: [...state.userCards, newCard],
         }));
-        get().addToast("Yangi bank kartasi muvaffaqiyatli ulandi!", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Новая банковская карта успешно привязана!' : 'Yangi bank kartasi muvaffaqiyatli ulandi!',
+          'success'
+        );
       },
       removeUserCard: (cardId) => {
         set((state) => ({
           userCards: state.userCards.filter(c => c.id !== cardId),
         }));
-        get().addToast("Karta ro'yxatdan o'chirildi", 'info');
+        get().addToast(
+          get().language === 'ru' ? 'Карта удалена из списка' : "Karta ro'yxatdan o'chirildi",
+          'info'
+        );
       },
       toggleCardAutoDebit: (cardId) => {
         set((state) => ({
@@ -1537,7 +1618,10 @@ export const useStore = create<StoreState>()(
             c.id === cardId ? { ...c, isAutoDebitEnabled: !c.isAutoDebitEnabled } : c
           ),
         }));
-        get().addToast("Auto-debit holati o'zgartirildi", 'success');
+        get().addToast(
+          get().language === 'ru' ? 'Статус Auto-debit изменён' : "Auto-debit holati o'zgartirildi",
+          'success'
+        );
       },
 
       // Abandoned Cart Modal

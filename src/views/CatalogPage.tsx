@@ -408,7 +408,7 @@ export const CatalogPage: React.FC = () => {
               {hasActiveFilters && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-uzum-primary dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-2 py-0.5 rounded-full border border-purple-200/50 dark:border-purple-800/50">
                   <SlidersHorizontal className="w-3 h-3" />
-                  {activeFilterCount} ta faol filtr
+                  {language === 'ru' ? `${activeFilterCount} актив. фильтр` : `${activeFilterCount} ta faol filtr`}
                 </span>
               )}
             </p>

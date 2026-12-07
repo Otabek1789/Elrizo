@@ -414,7 +414,7 @@ export const AdminPanel: React.FC = () => {
       price: priceNum,
       rating: 5.0,
       reviewsCount: 1,
-      images: [telegramCustomImage || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800'],
+      images: [telegramCustomImage || '/products/prod-001.webp'],
       categoryId: CATEGORIES[0].id,
       categoryName: CATEGORIES[0].name,
       inStock: true,
@@ -450,17 +450,16 @@ export const AdminPanel: React.FC = () => {
   });
   const [isAddPromoModalOpen, setIsAddPromoModalOpen] = useState(false);
 
-  // Live real-time digital clock
-  const [currentTime, setCurrentTime] = useState<string>(() => {
-    const d = new Date();
-    return d.toLocaleTimeString('uz-UZ', { hour12: false });
-  });
+  // Live real-time digital clock (hydration-safe)
+  const [currentTime, setCurrentTime] = useState<string>('--:--:--');
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const updateClock = () => {
       const d = new Date();
       setCurrentTime(d.toLocaleTimeString('uz-UZ', { hour12: false }));
-    }, 1000);
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -470,7 +469,7 @@ export const AdminPanel: React.FC = () => {
     price: '',
     originalPrice: '',
     categoryId: CATEGORIES[0].id,
-    image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&auto=format&fit=crop&q=80',
+    image: '/products/prod-001.webp',
     hasZeroDown: true,
     maxMonths: 24 as 3 | 6 | 12 | 24,
     description: '',
@@ -638,7 +637,7 @@ export const AdminPanel: React.FC = () => {
       price: '',
       originalPrice: '',
       categoryId: CATEGORIES[0].id,
-      image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&auto=format&fit=crop&q=80',
+      image: '/products/prod-001.webp',
       hasZeroDown: true,
       maxMonths: 24,
       description: '',
@@ -1841,46 +1840,52 @@ export const AdminPanel: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-gray-500 block uppercase">
-                      {'Kutilayotgan qarzdorlik'}
+                      {language === 'ru' ? 'Ожидаемая дебиторка' : 'Kutilayotgan qarzdorlik'}
                     </span>
                     <strong className="text-xl font-black text-gray-900 font-mono">
                       {formatPrice(expectedAmount, true, language)}
                     </strong>
                     <span className="text-[10px] text-gray-400 block">
-                      Jami {debtorsList.filter(d => d.status !== 'paid').length} ta faol nasiya shartnomasi
+                      {language === 'ru'
+                        ? `Всего ${debtorsList.filter(d => d.status !== 'paid').length} активных договоров`
+                        : `Jami ${debtorsList.filter(d => d.status !== 'paid').length} ta faol nasiya shartnomasi`}
                     </span>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-emerald-600 block uppercase">
-                      {'To‘langan summa'}
+                      {language === 'ru' ? 'Оплаченная сумма' : 'To‘langan summa'}
                     </span>
                     <strong className="text-xl font-black text-emerald-600 font-mono">
                       {formatPrice(paidAmount, true, language)}
                     </strong>
                     <span className="text-[10px] text-emerald-700 font-bold block">
-                      {paidPercent}% tushum qabul qilindi
+                      {language === 'ru' ? `Поступило ${paidPercent}% выручки` : `${paidPercent}% tushum qabul qilindi`}
                     </span>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-rose-600 block uppercase">
-                      {'Muddati o‘tgan qarzdorlik'}
+                      {language === 'ru' ? 'Просроченная задолженность' : 'Muddati o‘tgan qarzdorlik'}
                     </span>
                     <strong className="text-xl font-black text-rose-600 font-mono">
                       {formatPrice(overdueAmount, true, language)}
                     </strong>
                     <span className="text-[10px] text-rose-700 font-bold block">
-                      {overdueCount} ta to'lov kechikmoqda
+                      {language === 'ru' ? `${overdueCount} платежей просрочено` : `${overdueCount} ta to'lov kechikmoqda`}
                     </span>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-gray-200 shadow-xs space-y-1">
                     <span className="text-[11px] font-bold text-purple-600 block uppercase">
-                      Auto-Debit Ulangan
+                      {language === 'ru' ? 'Подключён Auto-Debit' : 'Auto-Debit Ulangan'}
                     </span>
-                    <strong className="text-xl font-black text-purple-600 font-mono">{autoDebitCount} ta karta</strong>
-                    <span className="text-[10px] text-purple-700 font-bold block">Avtomatik yechish faol</span>
+                    <strong className="text-xl font-black text-purple-600 font-mono">
+                      {autoDebitCount} {language === 'ru' ? 'карт' : 'ta karta'}
+                    </strong>
+                    <span className="text-[10px] text-purple-700 font-bold block">
+                      {language === 'ru' ? 'Автосписание активно' : 'Avtomatik yechish faol'}
+                    </span>
                   </div>
                 </div>
 
@@ -2059,10 +2064,12 @@ export const AdminPanel: React.FC = () => {
                 <div className="bg-white rounded-2xl border border-gray-200 p-5 flex items-center justify-between shadow-xs">
                   <div>
                     <h3 className="text-sm font-black text-gray-900">
-                      {'Sharhlar va baholashlar'}
+                      {language === 'ru' ? 'Отзывы и оценки покупателей' : 'Sharhlar va baholashlar'}
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      Foydalanuvchilar qoldirgan sharhlar, foto-baholashlar va moderatsiya
+                      {language === 'ru'
+                        ? 'Отзывы, фото-оценки и модерация пользователей'
+                        : 'Foydalanuvchilar qoldirgan sharhlar, foto-baholashlar va moderatsiya'}
                     </p>
                   </div>
                 </div>
@@ -2070,7 +2077,7 @@ export const AdminPanel: React.FC = () => {
                 <div className="space-y-4">
                   {Object.values(reviews).every(list => list.length === 0) ? (
                     <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center text-xs text-gray-400">
-                      Hozircha foydalanuvchi sharhlari mavjud emas
+                      {language === 'ru' ? 'Отзывов пользователей пока нет' : 'Hozircha foydalanuvchi sharhlari mavjud emas'}
                     </div>
                   ) : (
                   Object.entries(reviews).flatMap(([pId, revList]) => 
@@ -2087,7 +2094,7 @@ export const AdminPanel: React.FC = () => {
                               {rev.verifiedPurchase && (
                                 <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                                   <CheckCircle2 className="w-3 h-3" />
-                                  Xarid tasdiqlangan
+                                  {language === 'ru' ? 'Покупка подтверждена' : 'Xarid tasdiqlangan'}
                                 </span>
                               )}
                             </div>
@@ -2132,7 +2139,7 @@ export const AdminPanel: React.FC = () => {
                               className="px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              <span>O'chirish</span>
+                              <span>{language === 'ru' ? 'Удалить' : "O'chirish"}</span>
                             </button>
                           </div>
                         </div>
@@ -2147,20 +2154,22 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                     <div>
                       <h3 className="text-sm font-black text-gray-900">
-                        Savol-javoblar (Mijozlar savollari)
+                        {language === 'ru' ? 'Вопросы и ответы (Q&A)' : 'Savol-javoblar (Mijozlar savollari)'}
                       </h3>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        Mahsulot sahifasidan yuborilgan savollarga rasmiy javob yozing
+                        {language === 'ru'
+                          ? 'Ответьте на вопросы покупателей со страницы товара'
+                          : 'Mahsulot sahifasidan yuborilgan savollarga rasmiy javob yozing'}
                       </p>
                     </div>
                     <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-bold">
-                      {Object.values(questions).reduce((s, l) => s + l.length, 0)} ta
+                      {Object.values(questions).reduce((s, l) => s + l.length, 0)} {language === 'ru' ? 'шт' : 'ta'}
                     </span>
                   </div>
 
                   {Object.values(questions).every(list => list.length === 0) ? (
                     <div className="py-6 text-center text-xs text-gray-400">
-                      Hozircha mijozlardan savollar kelib tushmagan
+                      {language === 'ru' ? 'Вопросов от клиентов пока нет' : 'Hozircha mijozlardan savollar kelib tushmagan'}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -2182,7 +2191,7 @@ export const AdminPanel: React.FC = () => {
                                   onClick={() => deleteProductQuestion(pId, q.id)}
                                   className="text-xs text-rose-600 hover:underline font-bold cursor-pointer"
                                 >
-                                  O'chirish
+                                  {language === 'ru' ? 'Удалить' : "O'chirish"}
                                 </button>
                               </div>
                               <p className="text-xs font-semibold text-gray-800">{q.question}</p>
@@ -2193,7 +2202,7 @@ export const AdminPanel: React.FC = () => {
                                   onChange={(e) =>
                                     setQuestionDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
                                   }
-                                  placeholder="Rasmiy javobingizni kiriting..."
+                                  placeholder={language === 'ru' ? 'Введите официальный ответ...' : 'Rasmiy javobingizni kiriting...'}
                                   className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs text-gray-900 outline-none focus:border-uzum-primary"
                                 />
                                 <button
@@ -2204,7 +2213,9 @@ export const AdminPanel: React.FC = () => {
                                   }}
                                   className="px-4 py-2 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
                                 >
-                                  {q.answer ? 'Javobni yangilash' : 'Javob yuborish'}
+                                  {q.answer
+                                    ? (language === 'ru' ? 'Обновить ответ' : 'Javobni yangilash')
+                                    : (language === 'ru' ? 'Отправить ответ' : 'Javob yuborish')}
                                 </button>
                               </div>
                             </div>
@@ -2384,9 +2395,9 @@ export const AdminPanel: React.FC = () => {
                           <div className="flex items-center gap-3 min-w-0">
                             <motion.img 
                               whileHover={{ scale: 1.15 }}
-                              src={p.images?.[0] || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300'} 
+                              src={p.images?.[0] || '/products/prod-001.webp'} 
                               alt="" 
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300'; }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/products/prod-001.webp'; }}
                               className="w-12 h-12 rounded-xl object-contain bg-white dark:bg-slate-800 p-1 shrink-0 border border-gray-200 dark:border-slate-700 cursor-pointer" 
                             />
                             <div className="truncate">
@@ -2715,11 +2726,11 @@ export const AdminPanel: React.FC = () => {
                         {/* Post Photo */}
                         <div className="w-full h-56 bg-gray-100 dark:bg-[#202f42] flex items-center justify-center overflow-hidden relative">
                           <img
-                            src={telegramCustomImage || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800'}
+                            src={telegramCustomImage || '/products/prod-001.webp'}
                             alt=""
                             className="w-full h-full object-cover"
                             onError={(e) => {
-                              (e.target as any).src = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800';
+                              (e.target as any).src = '/products/prod-001.webp';
                             }}
                           />
                           <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-lg text-[10px] font-black text-white flex items-center gap-1">

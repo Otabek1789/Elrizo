@@ -1456,10 +1456,15 @@ export const CATEGORY_NAMES: Record<string, Partial<Record<Language, string>>> =
 };
 
 export function getCategoryTitle(slug: string, lang: Language): string {
-  if (CATEGORY_NAMES[slug]?.[lang]) {
-    return CATEGORY_NAMES[slug][lang];
+  const clean = (slug || '').toLowerCase().trim();
+  const normalized = clean === 'cat-home' || clean === 'home'
+    ? 'home-goods'
+    : clean.replace(/^cat-/, '');
+  const entry = CATEGORY_NAMES[clean] || CATEGORY_NAMES[normalized];
+  if (entry?.[lang]) {
+    return entry[lang]!;
   }
-  return CATEGORY_NAMES[slug]?.uz || slug;
+  return entry?.uz || slug;
 }
 
 export const SUBCATEGORY_NAMES: Record<string, Partial<Record<Language, string>>> = {

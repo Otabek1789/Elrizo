@@ -860,30 +860,23 @@ export const Header: React.FC = () => {
           </motion.button>
 
           {/* Favorites */}
-          <Link to="/favorites" className="hidden md:block">
-            <motion.button
-              id="favorites-btn"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              className={`relative p-2.5 rounded-2xl transition-colors flex items-center gap-1 ${
-                location.pathname === '/favorites'
-                  ? 'bg-purple-100 dark:bg-purple-950/60 text-uzum-primary dark:text-purple-300'
-                  : 'text-gray-700 dark:text-white hover:bg-gray-100 dark:hover:bg-slate-800 hover:text-uzum-primary dark:hover:text-purple-300'
-              }`}
-              title={t('favorites')}
-            >
-              <Heart className={`w-5 h-5 ${favorites.length > 0 ? 'fill-rose-500 text-rose-500 animate-pulse' : ''}`} />
-              {favorites.length > 0 && (
-                <motion.span 
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-uzum-accent text-white text-[11px] font-bold rounded-full flex items-center justify-center shadow"
-                >
-                  {favorites.length}
-                </motion.span>
-              )}
-              <span className="hidden xl:inline text-xs font-bold ml-1 text-gray-700 dark:text-white">{t('favorites')}</span>
-            </motion.button>
+          <Link
+            to="/favorites"
+            id="favorites-btn"
+            className={`hidden md:flex relative p-2.5 rounded-2xl transition-all duration-150 hover:scale-105 active:scale-95 items-center gap-1 no-underline ${
+              location.pathname === '/favorites'
+                ? 'bg-purple-100 text-uzum-primary'
+                : 'text-gray-700 hover:bg-gray-100 hover:text-uzum-primary'
+            }`}
+            title={t('favorites')}
+          >
+            <Heart className={`w-5 h-5 ${favorites.length > 0 ? 'fill-rose-500 text-rose-500' : ''}`} />
+            {favorites.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-uzum-accent text-white text-[11px] font-bold rounded-full flex items-center justify-center shadow">
+                {favorites.length}
+              </span>
+            )}
+            <span className="hidden xl:inline text-xs font-bold ml-1 text-gray-700">{t('favorites')}</span>
           </Link>
 
           {/* Cart Page Trigger */}

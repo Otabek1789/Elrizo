@@ -116,10 +116,15 @@ export const ProductDetail: React.FC = () => {
   // Lightbox state (#5)
   const [lightboxState, setLightboxState] = useState<{ images: string[]; index: number } | null>(null);
 
-  // Recently Viewed tracking (#3)
+  // Recently Viewed tracking + reset UI state when switching products (#3)
   useEffect(() => {
     if (product?.id) {
       addRecentlyViewed(product.id);
+      setSelectedImageIndex(0);
+      setImageError(false);
+      setQuantity(1);
+      setActiveTab('specs');
+      setLightboxState(null);
     }
   }, [product?.id, addRecentlyViewed]);
 

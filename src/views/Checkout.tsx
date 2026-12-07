@@ -399,26 +399,30 @@ export const Checkout: React.FC = () => {
 
   // Rasmiy Nasiya Shartnomasi va Grafikini PDF yuklab olish / chop etish
   const handleDownloadPdfContract = () => {
-    const contractNumber = scoringResult?.contractNumber || completedOrder?.contractNumber || 'ELR-748291';
+    const contractNumber = completedOrder?.contractNumber || scoringResult?.contractNumber || 'ELR-748291';
+    const contractTotal = completedOrder?.totalPrice || finalTotal;
+    const contractMonthly = completedOrder?.monthlyPayment || finalMonthlyTotal;
+    const contractMonths = completedOrder?.installmentMonths || selectedMonths;
+    const contractMode = completedOrder?.paymentMode || paymentMode;
     const orderItems: OrderItem[] = (completedOrder?.items && completedOrder.items.length > 0)
       ? completedOrder.items
       : [
-          { productId: 'item-0', title: 'Buyurtma tovarlari', price: finalTotal, quantity: 1 }
+          { productId: 'item-0', title: 'Buyurtma tovarlari', price: contractTotal, quantity: 1 }
         ];
 
     generateAndPrintContract({
       id: completedOrder?.id || `ord-${Date.now()}`,
       contractNumber,
-      createdAt: new Date().toISOString(),
-      customerName: formData.fullName,
-      customerPhone: formData.phone,
-      deliveryAddress: `${formData.city}, ${formData.address}`,
-      pinfl: formData.pinfl,
-      totalPrice: finalTotal,
-      paymentMode: 'installment',
-      installmentMonths: selectedMonths,
-      monthlyPayment: finalMonthlyTotal,
-      status: 'scoring_approved',
+      createdAt: completedOrder?.createdAt || new Date().toISOString(),
+      customerName: completedOrder?.customerName || formData.fullName,
+      customerPhone: completedOrder?.customerPhone || formData.phone,
+      deliveryAddress: completedOrder?.deliveryAddress || `${formData.city}, ${formData.address}`,
+      pinfl: completedOrder?.pinfl || formData.pinfl,
+      totalPrice: contractTotal,
+      paymentMode: contractMode,
+      installmentMonths: contractMonths,
+      monthlyPayment: contractMonthly,
+      status: completedOrder?.status || 'scoring_approved',
       items: orderItems,
     }, language);
   };

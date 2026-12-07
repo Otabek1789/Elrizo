@@ -152,22 +152,23 @@ export const OrderTrackingModal: React.FC = () => {
 
     // Check real orders in store
     const realOrder = orders.find(o => 
+      (o.contractNumber && o.contractNumber.toUpperCase().includes(query)) ||
       o.id.toUpperCase().includes(query) || 
       o.customerPhone.includes(query)
     );
 
     if (realOrder) {
-      const isApproved = realOrder.status === 'scoring_approved' || realOrder.status === 'delivered';
-      const isDelivered = realOrder.status === 'delivered';
+      const isApproved = realOrder.status === 'scoring_approved' || realOrder.status === 'processing' || realOrder.status === 'delivered' || realOrder.status === 'paid';
+      const isDelivered = realOrder.status === 'delivered' || realOrder.status === 'paid';
       
       const customOrder: MockOrderTrackingData = {
         orderNumber: realOrder.contractNumber || realOrder.id,
-        buyerName: realOrder.customerName || 'Mijoz',
+        buyerName: realOrder.customerName || (language === 'ru' ? 'Клиент' : 'Mijoz'),
         buyerPhone: realOrder.customerPhone,
         pinfl: realOrder.pinfl || '31204984500012',
-        address: realOrder.deliveryAddress || 'Toshkent shahri',
-        city: 'Toshkent shahri',
-        date: realOrder.createdAt ? new Date(realOrder.createdAt).toLocaleDateString() : 'Bugun',
+        address: realOrder.deliveryAddress || (language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri'),
+        city: language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri',
+        date: realOrder.createdAt ? new Date(realOrder.createdAt).toLocaleDateString() : (language === 'ru' ? 'Сегодня' : 'Bugun'),
         totalAmount: realOrder.totalPrice,
         months: realOrder.installmentMonths || 12,
         monthlyPayment: realOrder.monthlyPayment || Math.round(realOrder.totalPrice / (realOrder.installmentMonths || 12)),
@@ -179,15 +180,15 @@ export const OrderTrackingModal: React.FC = () => {
         })),
         currentStepIndex: isDelivered ? 4 : isApproved ? 3 : 1,
         steps: [
-          { title: 'Ariza yuborildi', desc: 'Scoring ko\'rib chiqilmoqda', date: 'Yuborilgan', status: 'completed' },
-          { title: 'Nasiya shartnomasi', desc: 'SMS orqali imzolangan', date: 'Bugun', status: isApproved ? 'completed' : 'current' },
-          { title: 'Omborda tayyorlanmoqda', desc: 'Sifat nazorati', date: 'Bugun', status: isApproved ? 'completed' : 'pending' },
-          { title: 'Yetkazib berish', desc: 'Kuryer yo\'lda', date: 'Bugun', status: isApproved && !isDelivered ? 'current' : isDelivered ? 'completed' : 'pending' },
-          { title: 'Topshirildi', desc: 'Mijoz qabul qildi', date: isDelivered ? 'Tugallangan' : 'Kutilmoqda', status: isDelivered ? 'completed' : 'pending' },
+          { title: 'Ariza yuborildi', desc: 'Scoring ko\'rib chiqilmoqda', date: language === 'ru' ? 'Отправлено' : 'Yuborilgan', status: 'completed' },
+          { title: 'Nasiya shartnomasi', desc: 'SMS orqali imzolangan', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'current' },
+          { title: 'Omborda tayyorlanmoqda', desc: 'Sifat nazorati', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'pending' },
+          { title: 'Yetkazib berish', desc: 'Kuryer yo\'lda', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved && !isDelivered ? 'current' : isDelivered ? 'completed' : 'pending' },
+          { title: 'Topshirildi', desc: 'Mijoz qabul qildi', date: isDelivered ? (language === 'ru' ? 'Завершено' : 'Tugallangan') : (language === 'ru' ? 'Ожидается' : 'Kutilmoqda'), status: isDelivered ? 'completed' : 'pending' },
         ],
         courierName: 'ELRIZO Express Courier',
         courierPhone: '+998 71 200-45-45',
-        estimatedDelivery: '1-2 ish kuni ichida',
+        estimatedDelivery: language === 'ru' ? 'В течение 1-2 рабочих дней' : '1-2 ish kuni ichida',
         pickupOtp: realOrder.courierOtp || '4829',
       };
       setActiveOrder(customOrder);
@@ -400,7 +401,7 @@ export const OrderTrackingModal: React.FC = () => {
                       <span>{t('trackCourierLiveTitle')}</span>
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
-                      Jonli harakatda
+                      {language === 'ru' ? 'В пути онлайн' : 'Jonli harakatda'}
                     </span>
                   </div>
 
@@ -423,7 +424,9 @@ export const OrderTrackingModal: React.FC = () => {
                       <div className="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center text-[10px] font-bold shadow-lg">
                         <Package className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-[9px] text-white/80 font-mono mt-0.5">Ombor</span>
+                      <span className="text-[9px] text-white/80 font-mono mt-0.5">
+                        {language === 'ru' ? 'Склад' : 'Ombor'}
+                      </span>
                     </div>
 
                     {/* Courier Moving Indicator */}
@@ -431,7 +434,9 @@ export const OrderTrackingModal: React.FC = () => {
                       <div className="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg ring-4 ring-emerald-500/30">
                         <Truck className="w-4 h-4" />
                       </div>
-                      <span className="text-[10px] text-emerald-300 font-bold font-mono mt-0.5">Kuryer (Spark)</span>
+                      <span className="text-[10px] text-emerald-300 font-bold font-mono mt-0.5">
+                        {language === 'ru' ? 'Курьер (Spark)' : 'Kuryer (Spark)'}
+                      </span>
                     </div>
 
                     {/* Destination Customer Pin */}
@@ -439,12 +444,14 @@ export const OrderTrackingModal: React.FC = () => {
                       <div className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold shadow-lg">
                         <MapPin className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-[9px] text-white/80 font-mono mt-0.5">Mijoz</span>
+                      <span className="text-[9px] text-white/80 font-mono mt-0.5">
+                        {language === 'ru' ? 'Клиент' : 'Mijoz'}
+                      </span>
                     </div>
 
                     <div className="absolute bottom-2 left-3 right-3 flex justify-between text-[11px] font-mono text-white/90 bg-black/60 px-3 py-1 rounded-lg backdrop-blur-sm">
                       <span>{t('trackCourierDistance')} <strong className="text-emerald-400">2.4 km</strong></span>
-                      <span>{t('trackCourierEta')} <strong className="text-sky-300">~18 daqiqa</strong></span>
+                      <span>{t('trackCourierEta')} <strong className="text-sky-300">{language === 'ru' ? '~18 мин' : '~18 daqiqa'}</strong></span>
                     </div>
                   </div>
 
@@ -557,11 +564,11 @@ export const OrderTrackingModal: React.FC = () => {
                           {item.title}
                         </p>
                         <p className="text-xs text-slate-400">
-                          {item.quantity} dona × {item.price.toLocaleString()} so'm
+                          {item.quantity} {language === 'ru' ? 'шт' : 'dona'} × {item.price.toLocaleString()} {language === 'ru' ? 'сум' : "so'm"}
                         </p>
                       </div>
                       <span className="font-semibold text-sm text-slate-900 dark:text-white">
-                        {(item.quantity * item.price).toLocaleString()} so'm
+                        {(item.quantity * item.price).toLocaleString()} {language === 'ru' ? 'сум' : "so'm"}
                       </span>
                     </div>
                   ))}

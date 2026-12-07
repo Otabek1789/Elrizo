@@ -819,7 +819,9 @@ export const ProfilePage: React.FC = () => {
                     {t('profileTabCards')}
                   </h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Nasiya to'lovlarini avtomatik yechish (Auto-debit) uchun kartalarni boshqaring
+                    {language === 'ru'
+                      ? 'Управляйте картами для автоматического списания платежей (Auto-debit)'
+                      : "Nasiya to'lovlarini avtomatik yechish (Auto-debit) uchun kartalarni boshqaring"}
                   </p>
                 </div>
                 <button
@@ -901,8 +903,12 @@ export const ProfilePage: React.FC = () => {
               <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-purple-900 text-xs flex items-start gap-3">
                 <Building2 className="w-5 h-5 text-purple-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="block mb-0.5">Auto-debit tizimi haqida:</strong>
-                  Auto-debit yoqilgan kartalardan har oyning to'lov sanasida kerakli oylik to'lov summasi avtomatik yechiladi. Siz hech qanday jarima va kechikishlarsiz to'lovni amalga oshirasiz.
+                  <strong className="block mb-0.5">
+                    {language === 'ru' ? 'О системе Auto-debit:' : 'Auto-debit tizimi haqida:'}
+                  </strong>
+                  {language === 'ru'
+                    ? 'С карт с включённым Auto-debit в дату платежа каждый месяц автоматически списывается нужная сумма — без штрафов и просрочек.'
+                    : "Auto-debit yoqilgan kartalardan har oyning to'lov sanasida kerakli oylik to'lov summasi avtomatik yechiladi. Siz hech qanday jarima va kechikishlarsiz to'lovni amalga oshirasiz."}
                 </div>
               </div>
             </motion.div>
@@ -920,13 +926,15 @@ export const ProfilePage: React.FC = () => {
               {/* Hero Referral Banner */}
               <div className="p-6 rounded-3xl bg-gradient-to-r from-purple-700 via-indigo-700 to-uzum-primary text-white shadow-xl space-y-4">
                 <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 px-3 py-1 rounded-full">
-                  ELRIZO Referral Program
+                  {language === 'ru' ? 'Реферальная программа ELRIZO' : 'ELRIZO Referral Program'}
                 </span>
                 <h3 className="text-xl sm:text-2xl font-black">
                   {t('profileReferralTitle')}
                 </h3>
                 <p className="text-xs sm:text-sm text-purple-100 max-w-xl">
-                  Shaxsiy taklif havolangizni do'stlaringizga yuboring. Ular birinchi marta nasiyaga xarid qilishganda, sizning balansingizga 50 000 so'm keshbek qo'shiladi!
+                  {language === 'ru'
+                    ? 'Отправьте персональную ссылку друзьям. Когда они оформят первую покупку в рассрочку, на ваш баланс начислится 50 000 сум кешбэка!'
+                    : "Shaxsiy taklif havolangizni do'stlaringizga yuboring. Ular birinchi marta nasiyaga xarid qilishganda, sizning balansingizga 50 000 so'm keshbek qo'shiladi!"}
                 </p>
               </div>
 
@@ -935,7 +943,8 @@ export const ProfilePage: React.FC = () => {
                 <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-1 shadow-sm">
                   <span className="text-xs text-gray-500 font-medium block">{t('profileReferralStatsInvited')}</span>
                   <strong className="text-2xl font-black text-uzum-primary">
-                    {cashbackTransactions.filter(tx => tx.type === 'earned' && tx.description?.toLowerCase().includes('referal')).length} ta do&apos;st
+                    {cashbackTransactions.filter(tx => tx.type === 'earned' && tx.description?.toLowerCase().includes('referal')).length}{' '}
+                    {language === 'ru' ? 'друзей' : "ta do'st"}
                   </strong>
                 </div>
                 <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-1 shadow-sm">
@@ -960,7 +969,9 @@ export const ProfilePage: React.FC = () => {
 
               {/* Shaxsiy havola va ulashish */}
               <div className="bg-white rounded-3xl border border-gray-200 p-6 space-y-4 shadow-sm">
-                <label className="text-xs font-bold text-gray-700 block">Sizning shaxsiy referal havolangiz:</label>
+                <label className="text-xs font-bold text-gray-700 block">
+                  {language === 'ru' ? 'Ваша персональная реферальная ссылка:' : 'Sizning shaxsiy referal havolangiz:'}
+                </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
@@ -980,13 +991,17 @@ export const ProfilePage: React.FC = () => {
                     className="px-5 py-3 bg-gray-900 hover:bg-black text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow"
                   >
                     {isCopiedRef ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                    <span>{isCopiedRef ? "Nusxalandi" : "Nusxa olish"}</span>
+                    <span>{isCopiedRef ? (language === 'ru' ? 'Скопировано' : 'Nusxalandi') : (language === 'ru' ? 'Копировать' : 'Nusxa olish')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       const link = `https://elrizonasiya.vercel.app/?ref=${user?.id?.slice(0, 8) || 'ELR-7829'}`;
-                      const text = encodeURIComponent("ELRIZO Nasiya Savdoda 0-0-12 halol muddatli to'lov bilan xarid qiling va bonusga ega bo'ling!");
+                      const text = encodeURIComponent(
+                        language === 'ru'
+                          ? 'Покупайте в рассрочку 0-0-12 в ELRIZO Nasiya Savdo и получайте бонусы!'
+                          : "ELRIZO Nasiya Savdoda 0-0-12 halol muddatli to'lov bilan xarid qiling va bonusga ega bo'ling!"
+                      );
                       window.open(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${text}`, '_blank');
                     }}
                     className="px-5 py-3 bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow"
@@ -1001,18 +1016,24 @@ export const ProfilePage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-1">
                   <span className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 font-black flex items-center justify-center text-xs">1</span>
-                  <strong className="block text-gray-900">Havolani ulashing</strong>
-                  <p className="text-gray-500 text-[11px]">Telegram yoki ijtimoiy tarmoqlar orqali do'stlaringizga yuboring.</p>
+                  <strong className="block text-gray-900">{language === 'ru' ? 'Поделитесь ссылкой' : 'Havolani ulashing'}</strong>
+                  <p className="text-gray-500 text-[11px]">
+                    {language === 'ru' ? 'Отправьте друзьям через Telegram или социальные сети.' : "Telegram yoki ijtimoiy tarmoqlar orqali do'stlaringizga yuboring."}
+                  </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-1">
                   <span className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 font-black flex items-center justify-center text-xs">2</span>
-                  <strong className="block text-gray-900">Do'stingiz xarid qilsin</strong>
-                  <p className="text-gray-500 text-[11px]">Do'stingiz saytdan istalgan tovarni 0-0-12 nasiyaga oladi.</p>
+                  <strong className="block text-gray-900">{language === 'ru' ? 'Друг оформляет заказ' : "Do'stingiz xarid qilsin"}</strong>
+                  <p className="text-gray-500 text-[11px]">
+                    {language === 'ru' ? 'Друг приобретает любой товар на сайте в рассрочку 0-0-12.' : "Do'stingiz saytdan istalgan tovarni 0-0-12 nasiyaga oladi."}
+                  </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-1">
                   <span className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 font-black flex items-center justify-center text-xs">3</span>
-                  <strong className="block text-gray-900">50 000 so'm oling</strong>
-                  <p className="text-gray-500 text-[11px]">Keshbek hisobingizga tushadi va keyingi xaridlaringizda chegirma bo'ladi.</p>
+                  <strong className="block text-gray-900">{language === 'ru' ? 'Получите 50 000 сум' : "50 000 so'm oling"}</strong>
+                  <p className="text-gray-500 text-[11px]">
+                    {language === 'ru' ? 'Кешбэк зачислится на ваш счет для скидок на следующие покупки.' : 'Keshbek hisobingizga tushadi va keyingi xaridlaringizda chegirma bo\'ladi.'}
+                  </p>
                 </div>
               </div>
             </motion.div>

@@ -49,6 +49,7 @@ export const CartPage: React.FC = () => {
     openLoginRequiredModal,
     addToast,
     products,
+    promoCodes,
   } = useStore();
 
   const [promoInput, setPromoInput] = useState('');
@@ -262,12 +263,11 @@ export const CartPage: React.FC = () => {
                           className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 p-2 shrink-0 flex items-center justify-center overflow-hidden group"
                         >
                           <img
-                            src={item.product.images?.[0] || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300'}
+                            src={item.product.images?.[0] || '/products/prod-001.webp'}
                             alt={item.product.title}
                             className="w-full h-full object-contain group-hover:scale-105 transition-transform"
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src =
-                                'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300';
+                              (e.currentTarget as HTMLImageElement).src = '/products/prod-001.webp';
                             }}
                           />
                         </Link>
@@ -277,10 +277,17 @@ export const CartPage: React.FC = () => {
                             <span className="text-[11px] font-bold text-gray-500 dark:text-slate-400 bg-gray-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
                               {item.product.categoryName || 'ELRIZO'}
                             </span>
-                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span>{language === 'ru' ? 'В наличии' : 'Sotuvda mavjud'}</span>
-                            </span>
+                            {item.product.inStock === false || (typeof item.product.stockCount === 'number' && item.product.stockCount <= 0) ? (
+                              <span className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                <span>{t('outOfStockBtn')}</span>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                <span>{language === 'ru' ? 'В наличии' : 'Sotuvda mavjud'}</span>
+                              </span>
+                            )}
                           </div>
 
                           <Link
@@ -456,12 +463,12 @@ export const CartPage: React.FC = () => {
                         type="text"
                         value={promoInput}
                         onChange={(e) => setPromoInput(e.target.value)}
-                        placeholder="ELRIZO2026"
+                        placeholder="WELCOME10 / ELRIZO15"
                         className="flex-1 px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-xs text-gray-900 dark:text-white font-mono uppercase outline-none focus:border-uzum-primary"
                       />
                       <button
                         type="submit"
-                        className="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-bold hover:bg-uzum-primary dark:hover:bg-purple-300 transition-colors"
+                        className="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-bold hover:bg-uzum-primary dark:hover:bg-purple-300 transition-colors cursor-pointer"
                       >
                         {language === 'ru' ? 'Применить' : 'Qo\'llash'}
                       </button>
@@ -470,20 +477,28 @@ export const CartPage: React.FC = () => {
 
                   {/* Tezkor promokod chiplari */}
                   {!appliedPromoCode && (
-                    <div className="flex items-center gap-1.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <span className="text-[10px] text-gray-400 font-semibold">
                         {language === 'ru' ? 'Акции:' : 'Aksiyalar:'}
                       </span>
-                      {['ELRIZO2026', 'BAHOR', 'NASIYA0'].map((code) => (
-                        <button
-                          key={code}
-                          type="button"
-                          onClick={() => handleApplyQuickPromo(code)}
-                          className="px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 text-uzum-primary dark:text-purple-300 text-[10px] font-mono font-bold hover:bg-purple-100 transition-colors border border-purple-100 dark:border-purple-800/50"
-                        >
-                          {code}
-                        </button>
-                      ))}
+                      {(promoCodes.filter(p => p.isActive).slice(0, 3).map(p => p.code)).map((code) => {
+                        const used = isPromoCodeUsedByUser(code, user?.phone);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            disabled={used}
+                            onClick={() => handleApplyQuickPromo(code)}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition-colors border ${
+                              used
+                                ? 'bg-gray-100 text-gray-400 line-through border-gray-200 cursor-not-allowed'
+                                : 'bg-purple-50 text-uzum-primary hover:bg-purple-100 border-purple-100 cursor-pointer'
+                            }`}
+                          >
+                            {code}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
