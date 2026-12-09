@@ -104,7 +104,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   };
 
   const [imageError, setImageError] = useState(false);
-  const fallbackImg = '/products/prod-001.webp';
+  const fallbackImg = '/products/placeholder.svg';
   const currentImg = !imageError && product.images && product.images.length > 0
     ? (product.images[activeImageIndex] || product.images[0] || fallbackImg)
     : fallbackImg;

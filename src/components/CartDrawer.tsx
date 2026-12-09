@@ -174,9 +174,9 @@ export const CartDrawer: React.FC = () => {
                       className="shrink-0"
                     >
                       <img
-                        src={item.product.images?.[0] || '/products/prod-001.webp'}
+                        src={item.product.images?.[0] || '/products/placeholder.svg'}
                         alt={item.product.title}
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/products/prod-001.webp'; }}
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/products/placeholder.svg'; }}
                         className="w-16 h-16 object-contain rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 hover:scale-105 transition-transform"
                       />
                     </Link>

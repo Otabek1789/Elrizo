@@ -108,7 +108,7 @@ export const AbandonedCartModal: React.FC = () => {
         {firstItem && (
           <div className="bg-gray-50 rounded-2xl p-3.5 flex items-center gap-3 text-left border border-gray-200">
             <img
-              src={firstItem.images?.[0] || '/products/prod-001.webp'}
+              src={firstItem.images?.[0] || '/products/placeholder.svg'}
               alt={firstItem.title}
               className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-gray-100 shrink-0"
             />

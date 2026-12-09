@@ -110,7 +110,7 @@ export const ProductDetail: React.FC = () => {
   const product = products.find((p) => p.id === id || p.id === selectedProductId) || products[0];
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [imageError, setImageError] = useState(false);
-  const fallbackDetailImg = '/products/prod-001.webp';
+  const fallbackDetailImg = '/products/placeholder.svg';
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'specs' | 'description' | 'reviews' | 'questions'>('specs');
 

@@ -286,11 +286,11 @@ export const CartPage: React.FC = () => {
                           className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 p-2 shrink-0 flex items-center justify-center overflow-hidden group"
                         >
                           <img
-                            src={item.product.images?.[0] || '/products/prod-001.webp'}
+                            src={item.product.images?.[0] || '/products/placeholder.svg'}
                             alt={item.product.title}
                             className="w-full h-full object-contain group-hover:scale-105 transition-transform"
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = '/products/prod-001.webp';
+                              (e.currentTarget as HTMLImageElement).src = '/products/placeholder.svg';
                             }}
                           />
                         </Link>
