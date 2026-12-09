@@ -1,11 +1,16 @@
 // Next.js Route Handler: ELRIZO Rasmiy Telegram Bot Webhook Handler
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { createTelegramChallenge, generateLoginCode } from '@/lib/server/session';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bdpmekcxbfeydodkyrbn.supabase.co';
-const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJkcG1la2N4YmZleWRvZGt5cmJuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIwNjI1NzcsImV4cCI6MjEwNzYzODU3N30.Ykj64EUX08JYpb0YMQFtjeVhtiyJU3pEnxqkA4tOt9E';
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+// Bot foydalanuvchilari va kirish sessiyalari nasiya_orders jadvalida saqlanadi —
+// RLS yopiq bo'lgani uchun service_role kaliti bilan ishlaymiz
+const supabase = new Proxy({} as ReturnType<typeof getSupabaseAdmin>, {
+  get: (_t, prop) => (getSupabaseAdmin() as any)[prop],
+});
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8969024175:AAEzzmDhUJJaq9mtMM2EbCceL5QRalqra1U';
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+// Telegram webhook so'rovlarini soxtalashtirishdan himoya (setWebhook secret_token)
+const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const SITE_URL = 'https://elrizonasiya.vercel.app';
 const WEBAPP_URL = `${SITE_URL}/tg`;
 
@@ -273,7 +278,14 @@ export async function GET(req: Request) {
             chatId: String(item.phone),
             username: itemDetails.username || (item.customer_name && !item.customer_name.startsWith('tg_') ? item.customer_name : ''),
             firstName: itemDetails.first_name || '',
-            code: item.promo_code || itemDetails.code || '',
+            // Kodning o'zi brauzerga yuborilmaydi: faqat server imzolagan challenge
+            challenge: (item.promo_code || itemDetails.code)
+              ? createTelegramChallenge(
+                  String(item.phone),
+                  String(itemDetails.username || (item.customer_name && !item.customer_name.startsWith('tg_') ? item.customer_name : '')),
+                  String(item.promo_code || itemDetails.code)
+                )
+              : null,
           },
           { headers: corsHeaders }
         );
@@ -351,11 +363,12 @@ export async function GET(req: Request) {
   try {
     const infoRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/getWebhookInfo`);
     const info = await infoRes.json();
-    if (info.ok && info.result?.url !== webhookUrl) {
+    // ?reset_webhook=1 — TELEGRAM_WEBHOOK_SECRET qo'shilgandan keyin webhookni qayta ulash uchun
+    if (info.ok && (info.result?.url !== webhookUrl || searchParams.get('reset_webhook') === '1')) {
       await fetch(
         `https://api.telegram.org/bot${BOT_TOKEN}/setWebhook?url=${encodeURIComponent(
           webhookUrl
-        )}&drop_pending_updates=true`
+        )}&drop_pending_updates=true${WEBHOOK_SECRET ? `&secret_token=${encodeURIComponent(WEBHOOK_SECRET)}` : ''}`
       );
       reconnected = true;
     }
@@ -379,6 +392,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 15;
 
 export async function POST(req: Request) {
+  if (WEBHOOK_SECRET && req.headers.get('x-telegram-bot-api-secret-token') !== WEBHOOK_SECRET) {
+    return Response.json({ ok: false }, { status: 401 });
+  }
+
   let update: any;
   try {
     update = await req.json();
@@ -411,7 +428,7 @@ export async function POST(req: Request) {
       const startAuthMatch = text.match(/^\/start\s+(auth_[a-zA-Z0-9_-]+)/i);
       if (startAuthMatch || text.startsWith('/start auth_')) {
         const authToken = startAuthMatch ? startAuthMatch[1] : text.replace('/start ', '').trim();
-        const generatedCode = Math.floor(1000 + Math.random() * 9000).toString();
+        const generatedCode = generateLoginCode();
         const sessionContract = `tg_session_${authToken}`;
 
         // Supabase bazasida ushbu sessiyaga start berilganini qayd etamiz

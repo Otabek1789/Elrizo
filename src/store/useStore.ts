@@ -24,7 +24,8 @@ import {
   saveReviewToSupabase,
   deleteReviewFromSupabase,
   fetchPromoCodesFromSupabase,
-  setupSupabaseRealtime
+  setupSupabaseRealtime,
+  fetchServerSession
 } from '../lib/supabase';
 import { sendOrderNotificationToTelegram } from '../utils/telegramBot';
 import { Language, Theme, TranslationKey, getTranslation } from '../utils/translations';
@@ -994,10 +995,8 @@ export const useStore = create<StoreState>()(
           };
         });
 
-        // Sync updated stock counts & profile
-        stockUpdates.forEach((u) => {
-          updateProductInSupabase(u.id, { stockCount: u.stockCount, inStock: u.inStock }).catch(() => {});
-        });
+        // Ombor qoldig'i endi serverda (/api/orders POST) kamaytiriladi — brauzer tovarlarni o'zgartira olmaydi
+        void stockUpdates;
         const latestUser = get().user;
         if (latestUser?.email) {
           saveUserProfileToSupabase(latestUser).catch(() => {});
@@ -1378,12 +1377,37 @@ export const useStore = create<StoreState>()(
       initSupabaseCheck: async () => {
         const isOk = await checkSupabaseConnection();
         set({ supabaseConnected: isOk });
+
+        // 0. Server sessiyasini tekshirish: brauzerdagi "user" serverdagi sessiyaga mos bo'lishi shart.
+        //    Sessiya yo'q bo'lsa (masalan eski versiyadan qolgan yoki qo'lda o'zgartirilgan localStorage) — chiqarib yuboramiz.
+        const localUser = get().user;
+        if (localUser) {
+          const serverSession = await fetchServerSession();
+          if (!serverSession) {
+            set({ user: null });
+          } else {
+            const isAdmin = serverSession.role === 'admin';
+            if (Boolean(localUser.isAdmin) !== isAdmin || localUser.email?.toLowerCase() !== serverSession.email) {
+              set({ user: { ...localUser, email: serverSession.email, isAdmin, role: isAdmin ? 'admin' : 'user' } });
+            }
+          }
+        }
+
         if (isOk) {
           try {
-            // 1. Orders
-            const remoteOrders = await fetchOrdersFromSupabase();
+            // 1. Orders (faqat admin uchun serverdan keladi; oddiy foydalanuvchida o'z qurilmasidagi buyurtmalar qoladi)
+            const remoteOrders = get().user?.isAdmin ? await fetchOrdersFromSupabase() : [];
             if (remoteOrders && remoteOrders.length > 0) {
               set({ orders: remoteOrders });
+            }
+
+            // Buyurtmalar jadvali endi ommaviy emas, shuning uchun realtime o'rniga admin uchun davriy yangilash
+            if (typeof window !== 'undefined' && !(window as any).__elrizoOrdersPoll) {
+              (window as any).__elrizoOrdersPoll = window.setInterval(async () => {
+                if (!get().user?.isAdmin || document.hidden) return;
+                const refreshed = await fetchOrdersFromSupabase();
+                if (refreshed && refreshed.length > 0) set({ orders: refreshed });
+              }, 30_000);
             }
 
             // 2. Reviews

@@ -11,7 +11,8 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const CLICK_SECRET_KEY = process.env.CLICK_SECRET_KEY || process.env.NEXT_PUBLIC_CLICK_SECRET_KEY || '';
+// Maxfiy kalit FAQAT serverda (NEXT_PUBLIC_ bo'lsa brauzerga chiqib ketadi)
+const CLICK_SECRET_KEY = process.env.CLICK_SECRET_KEY || '';
 
 function md5(str: string): string {
   return crypto.createHash('md5').update(str).digest('hex');
@@ -47,24 +48,34 @@ export async function POST(req: Request) {
   const service_id = String(body.service_id || '');
   const click_paydoc_id = String(body.click_paydoc_id || '');
   const merchant_trans_id = String(body.merchant_trans_id || '');
-  const amount = Number(body.amount) || 0;
+  // Imzo uchun Click yuborgan summa satri o'zgarishsiz ishlatiladi (masalan "1000.00")
+  const amountRaw = String(body.amount ?? '');
+  const amount = Number(amountRaw) || 0;
+  const merchant_prepare_id = String(body.merchant_prepare_id || '');
   const action = Number(body.action); // 0 = Prepare, 1 = Complete
   const error = Number(body.error) || 0;
   const error_note = String(body.error_note || '');
   const sign_time = String(body.sign_time || '');
   const sign_string = String(body.sign_string || '').toLowerCase();
 
-  // 1. MD5 Signature validation (if secret key configured)
-  if (CLICK_SECRET_KEY) {
-    const rawSign = `${click_trans_id}${service_id}${CLICK_SECRET_KEY}${merchant_trans_id}${amount}${action}${sign_time}`;
-    const calculatedSign = md5(rawSign).toLowerCase();
+  // 1. MD5 imzo tekshiruvi — kalit sozlanmagan bo'lsa so'rov RAD etiladi
+  if (!CLICK_SECRET_KEY) {
+    console.error("CLICK_SECRET_KEY sozlanmagan: Click so'rovi rad etildi");
+    return Response.json({ error: -1, error_note: 'SIGN CHECK FAILED' });
+  }
 
-    if (calculatedSign !== sign_string) {
-      return Response.json({
-        error: -1,
-        error_note: 'SIGN CHECK FAILED',
-      });
-    }
+  // Complete (action=1) imzosiga merchant_prepare_id ham kiradi (Click hujjatlari bo'yicha)
+  const rawSign =
+    action === 1
+      ? `${click_trans_id}${service_id}${CLICK_SECRET_KEY}${merchant_trans_id}${merchant_prepare_id}${amountRaw}${action}${sign_time}`
+      : `${click_trans_id}${service_id}${CLICK_SECRET_KEY}${merchant_trans_id}${amountRaw}${action}${sign_time}`;
+  const calculatedSign = md5(rawSign).toLowerCase();
+
+  if (!sign_string || calculatedSign !== sign_string) {
+    return Response.json({
+      error: -1,
+      error_note: 'SIGN CHECK FAILED',
+    });
   }
 
   // If Click reports an error from their side
@@ -130,7 +141,6 @@ export async function POST(req: Request) {
 
     // 3. Action 1: Complete
     if (action === 1) {
-      const merchant_prepare_id = String(body.merchant_prepare_id || '');
       let tx = await findTransactionByProviderId(click_trans_id);
 
       if (!tx) {
@@ -146,6 +156,14 @@ export async function POST(req: Request) {
           status: 'pending',
           createdAt: now,
         };
+      }
+
+      if (Math.abs(tx.amount - amount) > 10) {
+        return Response.json({ error: -2, error_note: 'Incorrect amount' });
+      }
+
+      if (tx.status === 'cancelled') {
+        return Response.json({ error: -9, error_note: 'Transaction cancelled' });
       }
 
       if (tx.status === 'completed') {
@@ -190,7 +208,7 @@ export async function POST(req: Request) {
     console.error('Click error:', err);
     return Response.json({
       error: -8,
-      error_note: err.message || 'Internal server error',
+      error_note: 'Internal server error',
     });
   }
 }

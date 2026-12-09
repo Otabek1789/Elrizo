@@ -1,4 +1,13 @@
-import { supabase, updateOrderStatusInSupabase } from './supabase';
+// FAQAT SERVERDA (to'lov webhook'lari) ishlatiladi
+import { getSupabaseAdmin } from './server/supabaseAdmin';
+
+async function updateOrderStatusInSupabase(contractNumber: string, status: string): Promise<boolean> {
+  const { error } = await getSupabaseAdmin()
+    .from('nasiya_orders')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('contract_number', contractNumber);
+  return !error;
+}
 
 export interface PaymentTransaction {
   id: string; // Internal ID or provider transaction ID
@@ -57,7 +66,7 @@ export async function findOrderByContract(contractNumber: string): Promise<{
   status?: string;
 } | null> {
   try {
-    const { data, error } = await supabase
+    const { data, error } = await getSupabaseAdmin()
       .from('nasiya_orders')
       .select('*')
       .eq('contract_number', contractNumber)
@@ -101,8 +110,12 @@ export async function sendTelegramPaymentNotification(params: {
   customerName?: string;
   phone?: string;
 }): Promise<void> {
-  const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8969024175:AAEzzmDhUJJaq9mtMM2EbCceL5QRalqra1U';
+  const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
   const ADMIN_CHAT_ID = process.env.TELEGRAM_ADMIN_CHAT_ID || '7373118052';
+  if (!BOT_TOKEN) {
+    console.error('TELEGRAM_BOT_TOKEN sozlanmagan: to\'lov bildirishnomasi yuborilmadi');
+    return;
+  }
 
   const formattedAmount = params.amount.toLocaleString('uz-UZ') + " so'm";
   const text = `💰 <b>YANGI TO'LOV QABUL QILINDI!</b> ⚡

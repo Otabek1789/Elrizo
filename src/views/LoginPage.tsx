@@ -20,10 +20,10 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { ADMIN_EMAIL, isAdminUser, supabase } from '../lib/supabase';
+import { ADMIN_EMAIL, establishServerSession, supabase, verifyAdminPassword } from '../lib/supabase';
 import { User } from '../types';
 import { useTranslation } from '../utils/translations';
-import { findTelegramChatIdByUsername, sendTelegramLoginCode, TELEGRAM_BOT_USERNAME } from '../utils/telegramBot';
+import { TELEGRAM_BOT_USERNAME } from '../utils/telegramBot';
 import { Logo } from '../components/Logo';
 import '../styles/auth103.css';
 
@@ -53,7 +53,8 @@ export const LoginPage: React.FC = () => {
   const [telegramUsername, setTelegramUsername] = useState('');
   const [telegramStep, setTelegramStep] = useState<'start' | 'username' | 'code'>('start');
   const [telegramCode, setTelegramCode] = useState('');
-  const [telegramSentCode, setTelegramSentCode] = useState('');
+  // Tasdiqlash kodi brauzerga kelmaydi: server imzolagan challenge saqlanadi
+  const [telegramChallenge, setTelegramChallenge] = useState('');
   const [isSendingTgCode, setIsSendingTgCode] = useState(false);
   const [isNotInBot, setIsNotInBot] = useState(false);
   const [telegramChatId, setTelegramChatId] = useState<string | null>(null);
@@ -92,8 +93,8 @@ export const LoginPage: React.FC = () => {
           } else if (data.firstName) {
             setTelegramUsername(data.firstName);
           }
-          if (data.code) {
-            setTelegramSentCode(data.code);
+          if (data.challenge) {
+            setTelegramChallenge(data.challenge);
           }
           if (data.chatId) {
             setTelegramChatId(data.chatId);
@@ -168,7 +169,14 @@ export const LoginPage: React.FC = () => {
             localStorage.removeItem('elrizo_user_logged_out');
             const authUser = userSession.user;
             const email = authUser.email || '';
-            const isAdmin = isAdminUser(email);
+            const server = await establishServerSession(userSession.access_token);
+            if (!server.ok) {
+              const msg = language === 'ru' ? 'Не удалось открыть сессию. Попробуйте снова.' : "Sessiyani ochib bo'lmadi. Qayta urinib ko'ring.";
+              setErrorMessage(msg);
+              addToast(msg, 'error');
+              return;
+            }
+            const isAdmin = server.role === 'admin';
             const meta = authUser.user_metadata || {};
             const fullName = meta.full_name || meta.name || email.split('@')[0];
 
@@ -216,7 +224,7 @@ export const LoginPage: React.FC = () => {
   }
 
   // 1. Kirish (Sign in) — OTP shart emas, to'g'ridan-to'g'ri kirish
-  const handleSignInSubmit = (e: React.FormEvent) => {
+  const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
@@ -234,7 +242,7 @@ export const LoginPage: React.FC = () => {
     }
 
     if (isAdmin) {
-      if (signInPassword !== '7540084@OJr') {
+      if (!(await verifyAdminPassword(signInPassword))) {
         setErrorMessage(
           language === 'ru' 
             ? 'Неверный пароль администратора!' 
@@ -271,30 +279,17 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    // ODDIY FOYDALANUVCHI SIFATIDA TO'G'RIDAN-TO'G'RI KIRISH
-    const regularUser: User = {
-      id: `usr-${Date.now()}`,
-      fullName: cleanEmail.split('@')[0],
-      email: cleanEmail,
-      phone: '+998 90 123 45 67',
-      isVerified: true,
-      scoringLimit: 0,
-      usedLimit: 0,
-      isAdmin: false,
-      role: 'user',
-      cashbackBalance: 0,
-    };
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('elrizo_user_logged_out');
+    // ODDIY FOYDALANUVCHI: parol Supabase Auth orqali haqiqatan tekshiriladi
+    const result = await useStore.getState().loginWithEmail(cleanEmail, signInPassword);
+    if (!result.success) {
+      setErrorMessage(result.error || (language === 'ru' ? 'Неверный email или пароль' : "Email yoki parol noto'g'ri"));
+      return;
     }
-    useStore.setState({ user: regularUser, isAuthOpen: false });
-    addToast(`${regularUser.fullName}! ${t('checkoutSmsVerified')}`, 'success');
     navigate('/');
   };
 
   // 2. Ro'yxatdan o'tish (Sign up) — OTP shart emas, to'g'ridan-to'g'ri ro'yxatdan o'tish
-  const handleSignUpSubmit = (e: React.FormEvent) => {
+  const handleSignUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
@@ -311,7 +306,7 @@ export const LoginPage: React.FC = () => {
     }
 
     if (isAdmin) {
-      if (signUpPassword !== '7540084@OJr') {
+      if (!(await verifyAdminPassword(signUpPassword))) {
         setErrorMessage(
           language === 'ru' 
             ? 'Неверный пароль администратора!' 
@@ -347,24 +342,12 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    const newUser: User = {
-      id: `usr-${Date.now()}`,
-      fullName: signUpName,
-      email: cleanEmail,
-      phone: signUpPhone,
-      isVerified: true,
-      scoringLimit: 0,
-      usedLimit: 0,
-      isAdmin: false,
-      role: 'user',
-      cashbackBalance: 0,
-    };
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('elrizo_user_logged_out');
+    const result = await useStore.getState().loginWithEmail(cleanEmail, signUpPassword);
+    if (!result.success) {
+      setErrorMessage(result.error || (language === 'ru' ? 'Ошибка регистрации' : "Ro'yxatdan o'tishda xatolik"));
+      return;
     }
-    useStore.setState({ user: newUser, isAuthOpen: false });
-    addToast(`${newUser.fullName}! ${t('checkoutSmsVerified')}`, 'success');
+    useStore.getState().updateUserProfile({ fullName: signUpName, phone: signUpPhone });
     navigate('/');
   };
 
@@ -433,28 +416,25 @@ export const LoginPage: React.FC = () => {
     setIsNotInBot(false);
 
     try {
-      // 4 xonali bir martalik kod generatsiya qilish
-      const generatedCode = Math.floor(1000 + Math.random() * 9000).toString();
-      setTelegramSentCode(generatedCode);
+      // Kodni server yaratadi va Telegramga yuboradi (brauzer kodni ko'rmaydi)
+      const res = await fetch('/api/auth/telegram/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanTg }),
+      });
+      const data = await res.json().catch(() => null);
 
-      // Botda foydalanuvchining chat_id sini qidirish
-      const found = await findTelegramChatIdByUsername(cleanTg);
-
-      if (!found.inBot || !found.chatId) {
-        // Foydalanuvchi botga hali start bermagan! Qat'iy to'xtatamiz!
-        setIsNotInBot(true);
+      if (res.status === 429) {
         setTelegramError(
           language === 'ru'
-            ? `Пользователь @${cleanTg} еще не запустил бот! Перейдите в бот @${TELEGRAM_BOT_USERNAME} и нажмите «Start». Только после этого откроется окно пароля.`
-            : `Ushbu @${cleanTg} Telegram hisobi hali @${TELEGRAM_BOT_USERNAME} botimizga start bermagan! Qachonki botga kirib «Start» bossangizgina keyingi oynaga o'ta olasiz.`
+            ? 'Слишком много попыток. Попробуйте через несколько минут.'
+            : "Juda ko'p urinish. Bir necha daqiqadan so'ng qayta urinib ko'ring."
         );
         return;
       }
 
-      // Foydalanuvchi botda bor, kod yuboramiz!
-      setTelegramChatId(found.chatId);
-      const res = await sendTelegramLoginCode(found.chatId, cleanTg, generatedCode);
-      if (res.success) {
+      if (data?.ok && data.challenge) {
+        setTelegramChallenge(data.challenge);
         setIsNotInBot(false);
         setTelegramStep('code');
         addToast(
@@ -464,13 +444,12 @@ export const LoginPage: React.FC = () => {
           'info'
         );
       } else {
+        // Foydalanuvchi botga hali start bermagan yoki kod yuborilmadi
         setIsNotInBot(true);
         setTelegramError(
-          res.error || (
-            language === 'ru'
-              ? "Ошибка отправки кода в бот. Убедитесь, что вы нажали /start в боте."
-              : "Kod yuborishda xatolik yuz berdi. Iltimos botga o'tib /start bosganingizga ishonch hosil qiling."
-          )
+          language === 'ru'
+            ? `Пользователь @${cleanTg} еще не запустил бот! Перейдите в бот @${TELEGRAM_BOT_USERNAME} и нажмите «Start».`
+            : `Ushbu @${cleanTg} Telegram hisobi hali @${TELEGRAM_BOT_USERNAME} botimizga start bermagan! Botga kirib «Start» bosing.`
         );
       }
     } catch (err: any) {
@@ -487,7 +466,7 @@ export const LoginPage: React.FC = () => {
   };
 
   // 2-bosqich: Telegram kodini yoki admin parolini tekshirish va tizimga kirish
-  const handleVerifyTelegramCode = (e: React.FormEvent) => {
+  const handleVerifyTelegramCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setTelegramError(null);
 
@@ -499,20 +478,31 @@ export const LoginPage: React.FC = () => {
 
     const cleanTg = telegramUsername.trim().replace(/^@/, '').toLowerCase();
     const isYahyo = cleanTg === 'yahyo0526';
-    const isOtabek = cleanTg === 'otabek1789' || cleanTg === 'otabek';
-    const isAdmin = isYahyo || isOtabek;
 
-    const isValidAdminPassword = cleanInputCode === '7540084@OJr';
-    const isValidSentCode = cleanInputCode === telegramSentCode;
+    if (!telegramChallenge) {
+      setTelegramError(language === 'ru' ? 'Сначала запросите код.' : "Avval tasdiqlash kodini so'rang.");
+      return;
+    }
 
-    if (!isValidSentCode && !(isAdmin && isValidAdminPassword)) {
+    const verifyRes = await fetch('/api/auth/telegram/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge: telegramChallenge, code: cleanInputCode }),
+    });
+    const verifyData = await verifyRes.json().catch(() => null);
+
+    if (!verifyRes.ok || !verifyData?.ok) {
+      const expired = verifyData?.error === 'expired' || verifyData?.error === 'too_many_attempts';
       setTelegramError(
-        language === 'ru'
-          ? (isAdmin ? 'Неверный проверочный код или пароль администратора!' : 'Неверный проверочный код!')
-          : (isAdmin ? "Tasdiqlash kodi yoki administrator paroli noto'g'ri kiritildi!" : "Tasdiqlash kodi noto'g'ri kiritildi!")
+        expired
+          ? (language === 'ru' ? 'Срок действия кода истёк. Запросите новый код.' : "Kod muddati tugadi yoki urinishlar soni oshdi. Yangi kod so'rang.")
+          : (language === 'ru' ? 'Неверный проверочный код!' : "Tasdiqlash kodi noto'g'ri kiritildi!")
       );
       return;
     }
+
+    // Rolni faqat server belgilaydi
+    const isAdmin = verifyData.role === 'admin';
 
     // Kod yoki parol to'g'ri kiritildi!
     if (typeof window !== 'undefined') {
@@ -548,7 +538,7 @@ export const LoginPage: React.FC = () => {
     const tgUser: User = {
       id: `tg-${userIdentifier}-${Date.now()}`,
       fullName: cleanTg ? `@${cleanTg}` : (telegramUsername || 'Telegram Foydalanuvchisi'),
-      email: `${userIdentifier}@telegram.org`,
+      email: verifyData.email || `${userIdentifier}@telegram.org`,
       phone: '+998 90 123 45 67',
       isVerified: true,
       scoringLimit: 0,

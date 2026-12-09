@@ -10,7 +10,10 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const PAYME_KEY = process.env.PAYME_KEY || process.env.NEXT_PUBLIC_PAYME_KEY || '';
+// Maxfiy kalit FAQAT serverda (NEXT_PUBLIC_ bo'lsa brauzerga chiqib ketadi)
+const PAYME_KEY = process.env.PAYME_KEY || '';
+// Payme talabi: 12 soat ichida bajarilmagan tranzaksiya bekor qilinadi
+const TRANSACTION_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 
 function paymeError(id: any, code: number, message: string, data?: string) {
   return Response.json({
@@ -30,8 +33,9 @@ function paymeError(id: any, code: number, message: string, data?: string) {
 
 function verifyPaymeAuth(req: Request): boolean {
   if (!PAYME_KEY) {
-    // If not configured, allow testing in test mode
-    return true;
+    // Kalit sozlanmagan bo'lsa hech qanday so'rovga ruxsat berilmaydi
+    console.error("PAYME_KEY sozlanmagan: Payme so'rovi rad etildi");
+    return false;
   }
 
   const authHeader = req.headers.get('Authorization') || '';
@@ -42,7 +46,9 @@ function verifyPaymeAuth(req: Request): boolean {
   try {
     const encoded = authHeader.replace('Basic ', '').trim();
     const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    const [login, key] = decoded.split(':');
+    const sep = decoded.indexOf(':');
+    const login = decoded.slice(0, sep);
+    const key = decoded.slice(sep + 1);
     return login === 'Paycom' && key === PAYME_KEY;
   } catch {
     return false;
@@ -142,9 +148,21 @@ export async function POST(req: Request) {
           });
         }
 
+        if (!paymeTransId) {
+          return paymeError(id, -31003, 'Tranzaksiya ID topilmadi');
+        }
+
         const order = await findOrderByContract(orderId);
         if (!order && !orderId?.startsWith('ELR-PAY-')) {
           return paymeError(id, -31050, 'Buyurtma topilmadi', 'order_id');
+        }
+
+        if (order?.amount && Math.abs(order.amount - amountInSom) > 10) {
+          return paymeError(id, -31001, 'Summa mos kelmadi', 'amount');
+        }
+
+        if (order?.status === 'paid') {
+          return paymeError(id, -31050, "Buyurtma allaqachon to'langan", 'order_id');
         }
 
         const newTx: PaymentTransaction = {
@@ -179,6 +197,15 @@ export async function POST(req: Request) {
 
         if (!tx) {
           return paymeError(id, -31003, 'Tranzaksiya topilmadi');
+        }
+
+        if (tx.state === 1 && now - tx.createdAt > TRANSACTION_TIMEOUT_MS) {
+          tx.state = -1;
+          tx.status = 'cancelled';
+          tx.cancelledAt = now;
+          tx.reason = 4; // timeout
+          await saveTransaction(tx);
+          return paymeError(id, -31008, "Tranzaksiya muddati o'tgan");
         }
 
         if (tx.state === 1) {
@@ -298,7 +325,7 @@ export async function POST(req: Request) {
     }
   } catch (err: any) {
     console.error('Payme error:', err);
-    return paymeError(id, -31008, err.message || 'Ichki server xatoligi');
+    return paymeError(id, -31008, 'Ichki server xatoligi');
   }
 }
 

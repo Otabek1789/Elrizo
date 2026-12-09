@@ -24,6 +24,26 @@ const supabaseAnonKey = getEnvVar(
 
 export const ADMIN_EMAIL = 'otabek1789@gmail.com';
 
+/**
+ * Administrator parolini serverda tekshirish (parol brauzer kodida saqlanmaydi).
+ * Parol Vercel'dagi ADMIN_PASSWORD muhit o'zgaruvchisida turadi.
+ */
+export async function verifyAdminPassword(password: string): Promise<boolean> {
+  if (!password) return false;
+  try {
+    const res = await fetch('/api/auth/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
 export const isAdminUser = (email?: string): boolean => {
   return email?.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
 };
@@ -45,25 +65,41 @@ export async function authenticateWithSupabase(email: string, password: string):
   isAdmin: boolean;
   error?: string;
 }> {
-  try {
-    const cleanEmail = email.trim().toLowerCase();
-    const isAdmin = isAdminUser(cleanEmail);
+  const cleanEmail = email.trim().toLowerCase();
 
+  // Administrator: faqat server tekshiradigan ADMIN_PASSWORD orqali (Supabase'da admin emailini
+  // ro'yxatdan o'tkazib admin bo'lib olishning oldini olish uchun)
+  if (isAdminUser(cleanEmail)) {
+    if (await verifyAdminPassword(password)) {
+      return {
+        success: true,
+        user: {
+          id: 'admin-otabek',
+          email: ADMIN_EMAIL,
+          user_metadata: { full_name: "Otabek Jo'rayev (Bosh Administrator)", is_admin: true },
+        },
+        isAdmin: true,
+      };
+    }
+    return { success: false, isAdmin: false, error: "Administrator paroli noto'g'ri" };
+  }
+
+  try {
     // 1. Avval signIn qilishga urinib ko'ramiz
     const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password,
     });
 
-    if (!signInError && signInData?.user) {
-      return {
-        success: true,
-        user: signInData.user,
-        isAdmin,
-      };
+    if (!signInError && signInData?.session) {
+      const server = await establishServerSession(signInData.session.access_token);
+      if (!server.ok) {
+        return { success: false, isAdmin: false, error: 'Server sessiyasini ochib bo\'lmadi. Qayta urinib ko\'ring.' };
+      }
+      return { success: true, user: signInData.user, isAdmin: false };
     }
 
-    // 2. Agar foydalanuvchi hali mavjud bo'lmasa yoki ro'yxatdan o'tmagan bo'lsa, signUp qilishga urinamiz
+    // 2. Foydalanuvchi hali ro'yxatdan o'tmagan bo'lsa — signUp
     if (signInError && (signInError.message.includes('Invalid login credentials') || signInError.status === 400)) {
       const redirectBase = typeof window !== 'undefined' && window.location.hostname === 'localhost'
         ? window.location.origin
@@ -74,52 +110,36 @@ export async function authenticateWithSupabase(email: string, password: string):
         password,
         options: {
           emailRedirectTo: `${redirectBase}/login`,
-          data: {
-            is_admin: isAdmin,
-            full_name: isAdmin ? "Otabek Jo'rayev" : cleanEmail.split('@')[0],
-          },
+          data: { full_name: cleanEmail.split('@')[0] },
         },
       });
 
-      if (!signUpError && signUpData?.user) {
+      if (!signUpError && signUpData?.session) {
+        const server = await establishServerSession(signUpData.session.access_token);
+        if (server.ok) {
+          return { success: true, user: signUpData.user, isAdmin: false };
+        }
+      }
+
+      if (!signUpError && signUpData?.user && !signUpData.session) {
         return {
-          success: true,
-          user: signUpData.user,
-          isAdmin,
+          success: false,
+          isAdmin: false,
+          error: "Parol noto'g'ri yoki email hali tasdiqlanmagan. Pochtangizdagi tasdiqlash havolasini bosing.",
         };
       }
-    }
 
-    // 3. Agar maxsus admin emaili bo'lsa va local rejimda bo'lsa:
-    if (isAdmin && password === '7540084@OJr') {
-      return {
-        success: true,
-        user: {
-          id: 'admin-otabek',
-          email: ADMIN_EMAIL,
-          user_metadata: { full_name: "Otabek Jo'rayev (Bosh Administrator)", is_admin: true },
-        },
-        isAdmin: true,
-      };
+      if (signUpError) {
+        return { success: false, isAdmin: false, error: signUpError.message };
+      }
     }
 
     return {
       success: false,
-      isAdmin,
+      isAdmin: false,
       error: signInError?.message || "Email yoki parol noto'g'ri",
     };
   } catch (err: any) {
-    if (isAdminUser(email) && password === '7540084@OJr') {
-      return {
-        success: true,
-        user: {
-          id: 'admin-otabek',
-          email: ADMIN_EMAIL,
-          user_metadata: { full_name: "Otabek Jo'rayev (Bosh Administrator)", is_admin: true },
-        },
-        isAdmin: true,
-      };
-    }
     return {
       success: false,
       isAdmin: false,
@@ -133,9 +153,60 @@ export async function authenticateWithSupabase(email: string, password: string):
  */
 export async function signOutFromSupabase() {
   try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch (e) {
+    console.error("Server logout error:", e);
+  }
+  try {
     await supabase.auth.signOut();
   } catch (e) {
     console.error("Supabase signOut error:", e);
+  }
+}
+
+// ==============================================================================
+// SERVER SESSIYASI (HttpOnly cookie). Ma'lumotlarni o'zgartirish faqat server API orqali.
+// ==============================================================================
+
+/** Server API ga JSON so'rov (cookie avtomatik yuboriladi) */
+async function api<T = any>(path: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {}
+    return {
+      ok: res.ok && json?.ok !== false,
+      status: res.status,
+      data: (json?.data ?? json) as T,
+      error: json?.error,
+    };
+  } catch (err: any) {
+    return { ok: false, status: 0, data: null, error: err?.message || 'network_error' };
+  }
+}
+
+/** Supabase Auth (email yoki Google) tokeni orqali server sessiyasini ochish */
+export async function establishServerSession(accessToken?: string | null): Promise<{ ok: boolean; role?: 'admin' | 'user' }> {
+  if (!accessToken) return { ok: false };
+  const res = await api<{ role: 'admin' | 'user' }>('/api/auth/supabase', 'POST', { access_token: accessToken });
+  return { ok: res.ok, role: res.data?.role };
+}
+
+/** Joriy server sessiyasi (rol faqat server tomonidan belgilanadi) */
+export async function fetchServerSession(): Promise<{ email: string; role: 'admin' | 'user'; tgUsername?: string | null } | null> {
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+    const json = await res.json();
+    return json?.ok ? json.session : null;
+  } catch {
+    return null;
   }
 }
 
@@ -144,7 +215,7 @@ export async function signOutFromSupabase() {
  */
 export async function checkSupabaseConnection(): Promise<boolean> {
   try {
-    const { error } = await supabase.from('nasiya_orders').select('id').limit(1);
+    const { error } = await supabase.from('products').select('id').limit(1);
     if (!error || error.code === 'PGRST116' || error.message.includes('permission')) {
       return true;
     }
@@ -177,54 +248,20 @@ export async function saveOrderToSupabase(orderPayload: {
   cashbackEarned?: number;
   cashbackSpent?: number;
 }) {
-  try {
-    const { data, error } = await supabase
-      .from('nasiya_orders')
-      .upsert([
-        {
-          contract_number: orderPayload.contractNumber,
-          customer_name: orderPayload.customerName,
-          pinfl: orderPayload.pinfl,
-          phone: orderPayload.phone,
-          city: orderPayload.city || 'Toshkent',
-          address: orderPayload.address,
-          total_price: orderPayload.totalPrice,
-          monthly_payment: orderPayload.monthlyPayment,
-          payment_mode: orderPayload.paymentMode,
-          installment_months: orderPayload.installmentMonths,
-          items: orderPayload.items,
-          scoring_score: orderPayload.scoringScore || 750,
-          status: orderPayload.status,
-          promo_code: orderPayload.promoCode,
-          discount_amount: orderPayload.discountAmount || 0,
-          cashback_earned: orderPayload.cashbackEarned || 0,
-          cashback_spent: orderPayload.cashbackSpent || 0,
-          updated_at: new Date().toISOString(),
-        },
-      ], { onConflict: 'contract_number' })
-      .select();
-
-    if (error) {
-      console.warn('Supabase nasiya_orders error:', error.message);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true, data };
-  } catch (err: any) {
-    console.warn('Supabase saveOrder error:', err.message);
-    return { success: false, error: err.message };
+  const res = await api('/api/orders', 'POST', orderPayload);
+  if (!res.ok) {
+    console.warn('Buyurtmani saqlashda xatolik:', res.error);
+    return { success: false, error: res.error };
   }
+  return { success: true, data: res.data };
 }
 
+/** Faqat admin uchun: barcha buyurtmalar. Oddiy foydalanuvchiga bo'sh ro'yxat qaytadi. */
 export async function fetchOrdersFromSupabase(): Promise<Order[]> {
   try {
-    const { data, error } = await supabase
-      .from('nasiya_orders')
-      .select('*')
-      .neq('payment_mode', 'telegram_bot_user')
-      .order('created_at', { ascending: false });
-
-    if (error || !data) return [];
+    const res = await api<any[]>('/api/orders', 'GET');
+    const data = res.ok && Array.isArray(res.data) ? res.data : null;
+    if (!data) return [];
     return data.map((d: any) => ({
       id: d.id ? `ord-${d.id}` : `ord-${Date.now()}`,
       contractNumber: d.contract_number || `ELR-${Date.now().toString().slice(-6)}`,
@@ -251,27 +288,13 @@ export async function fetchOrdersFromSupabase(): Promise<Order[]> {
 }
 
 export async function updateOrderStatusInSupabase(contractNumber: string, status: string): Promise<boolean> {
-  try {
-    const { error } = await supabase
-      .from('nasiya_orders')
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq('contract_number', contractNumber);
-    return !error;
-  } catch {
-    return false;
-  }
+  const res = await api('/api/orders', 'PATCH', { contractNumber, status });
+  return res.ok;
 }
 
 export async function deleteOrderFromSupabase(contractNumber: string): Promise<boolean> {
-  try {
-    const { error } = await supabase
-      .from('nasiya_orders')
-      .delete()
-      .eq('contract_number', contractNumber);
-    return !error;
-  } catch {
-    return false;
-  }
+  const res = await api(`/api/orders?contractNumber=${encodeURIComponent(contractNumber)}`, 'DELETE');
+  return res.ok;
 }
 
 // ==============================================================================
@@ -356,21 +379,12 @@ export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
 }
 
 export async function saveProductToSupabase(product: Product): Promise<{ success: boolean; error?: string }> {
-  try {
-    const payload = mapProductToSupabase(product);
-    const { error } = await supabase
-      .from('products')
-      .upsert(payload, { onConflict: 'id' });
-
-    if (error) {
-      console.warn("Supabase save product warning:", error.message);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.warn("Supabase save product error:", err?.message);
-    return { success: false, error: err?.message };
+  const res = await api('/api/products', 'POST', { product: mapProductToSupabase(product) });
+  if (!res.ok) {
+    console.warn("Tovarni saqlashda xatolik:", res.error);
+    return { success: false, error: res.error };
   }
+  return { success: true };
 }
 
 export async function updateProductInSupabase(productId: string, updates: Partial<Product>): Promise<{ success: boolean; error?: string }> {
@@ -402,14 +416,10 @@ export async function updateProductInSupabase(productId: string, updates: Partia
 
     payload.updated_at = new Date().toISOString();
 
-    const { error } = await supabase
-      .from('products')
-      .update(payload)
-      .eq('id', productId);
-
-    if (error) {
-      console.warn("Supabase update product warning:", error.message);
-      return { success: false, error: error.message };
+    const res = await api('/api/products', 'PATCH', { id: productId, updates: payload });
+    if (!res.ok) {
+      console.warn("Tovarni yangilashda xatolik:", res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err: any) {
@@ -419,30 +429,21 @@ export async function updateProductInSupabase(productId: string, updates: Partia
 }
 
 export async function deleteProductFromSupabase(productId: string): Promise<{ success: boolean; error?: string }> {
-  try {
-    const { error } = await supabase
-      .from('products')
-      .delete()
-      .eq('id', productId);
-
-    if (error) {
-      console.warn("Supabase delete product warning:", error.message);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.warn("Supabase delete product error:", err?.message);
-    return { success: false, error: err?.message };
+  const res = await api(`/api/products?id=${encodeURIComponent(productId)}`, 'DELETE');
+  if (!res.ok) {
+    console.warn("Tovarni o'chirishda xatolik:", res.error);
+    return { success: false, error: res.error };
   }
+  return { success: true };
 }
 
+/** Faqat admin: bazada tovar bo'lmasa boshlang'ich ro'yxatni yuklash */
 export async function seedInitialProductsToSupabase(products: Product[]): Promise<boolean> {
   try {
     const { data, error } = await supabase.from('products').select('id').limit(1);
     if (!error && (!data || data.length === 0)) {
-      const payload = products.map(mapProductToSupabase);
-      const insertRes = await supabase.from('products').insert(payload);
-      return !insertRes.error;
+      const res = await api('/api/products', 'POST', { seed: products.map(mapProductToSupabase) });
+      return res.ok;
     }
     return true;
   } catch {
@@ -454,16 +455,12 @@ export async function seedInitialProductsToSupabase(products: Product[]): Promis
 // 3. USER PROFILES / FOYDALANUVCHILAR (user_profiles)
 // ==============================================================================
 
+/** Faqat sessiya egasining o'z profili (email parametri moslik uchun qoldirilgan) */
 export async function fetchUserProfileFromSupabase(email: string): Promise<User | null> {
   try {
-    const cleanEmail = email.trim().toLowerCase();
-    const { data, error } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('email', cleanEmail)
-      .maybeSingle();
-
-    if (error || !data) return null;
+    const res = await api<any>('/api/profile', 'GET');
+    const data = res.ok ? res.data : null;
+    if (!data || (email && data.email !== email.trim().toLowerCase())) return null;
 
     return {
       id: data.id,
@@ -508,13 +505,11 @@ export async function saveUserProfileToSupabase(user: User): Promise<{ success: 
       updated_at: new Date().toISOString(),
     };
 
-    const { error } = await supabase
-      .from('user_profiles')
-      .upsert(payload, { onConflict: 'email' });
-
-    if (error) {
-      console.warn("Supabase saveUserProfile error:", error.message);
-      return { success: false, error: error.message };
+    // is_admin / role server tomonidan sessiyadan belgilanadi (brauzer qiymati e'tiborsiz qoldiriladi)
+    const res = await api('/api/profile', 'PUT', payload);
+    if (!res.ok) {
+      if (res.status !== 401) console.warn("Profilni saqlashda xatolik:", res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err: any) {
@@ -573,25 +568,10 @@ export async function saveReviewToSupabase(review: Review): Promise<{ success: b
       created_at: review.createdAt || new Date().toISOString(),
     };
 
-    const payloadWithImages = review.images && review.images.length > 0
-      ? { ...basePayload, images: review.images }
-      : basePayload;
-
-    let { error } = await supabase
-      .from('product_reviews')
-      .upsert(payloadWithImages, { onConflict: 'id' });
-
-    if (error && review.images && review.images.length > 0) {
-      // Fallback if remote product_reviews table doesn't have an images column yet
-      const retry = await supabase
-        .from('product_reviews')
-        .upsert(basePayload, { onConflict: 'id' });
-      error = retry.error;
-    }
-
-    if (error) {
-      console.warn("Supabase saveReview error:", error.message);
-      return { success: false, error: error.message };
+    const res = await api('/api/reviews', 'POST', { ...basePayload, images: review.images || [] });
+    if (!res.ok) {
+      console.warn("Sharhni saqlashda xatolik:", res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err: any) {
@@ -600,15 +580,8 @@ export async function saveReviewToSupabase(review: Review): Promise<{ success: b
 }
 
 export async function deleteReviewFromSupabase(reviewId: string): Promise<boolean> {
-  try {
-    const { error } = await supabase
-      .from('product_reviews')
-      .delete()
-      .eq('id', reviewId);
-    return !error;
-  } catch {
-    return false;
-  }
+  const res = await api(`/api/reviews?id=${encodeURIComponent(reviewId)}`, 'DELETE');
+  return res.ok;
 }
 
 // ==============================================================================

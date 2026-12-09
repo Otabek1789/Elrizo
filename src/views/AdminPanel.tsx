@@ -59,7 +59,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { formatPrice } from '../utils/calculator';
-import { ADMIN_EMAIL, fetchOrdersFromSupabase } from '../lib/supabase';
+import { fetchOrdersFromSupabase, fetchServerSession } from '../lib/supabase';
 import { sendPaymentReminderSms } from '../lib/smsService';
 import { useTranslation } from '../utils/translations';
 import { CATEGORIES } from '../data/mockData';
@@ -475,13 +475,26 @@ export const AdminPanel: React.FC = () => {
     description: '',
   });
 
-  // Faqat administratorlar uchun xavfsizlik tekshiruvi (user.isAdmin yoki ADMIN_EMAIL)
-  const isAuthorizedAdmin = !!user && (!!user.isAdmin || user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase());
+  // Faqat administratorlar uchun xavfsizlik tekshiruvi.
+  // Brauzerdagi user.isAdmin faqat interfeys uchun; haqiqiy ruxsat — serverdagi imzolangan sessiya.
+  const isAuthorizedAdmin = !!user && !!user.isAdmin;
 
   useEffect(() => {
     if (!isAuthorizedAdmin) {
       navigate('/login', { replace: true });
+      return;
     }
+    let cancelled = false;
+    fetchServerSession().then((session) => {
+      if (cancelled) return;
+      if (!session || session.role !== 'admin') {
+        useStore.setState({ user: null });
+        navigate('/login', { replace: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthorizedAdmin, navigate]);
 
   useEffect(() => {

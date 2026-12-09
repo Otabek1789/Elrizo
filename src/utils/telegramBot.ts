@@ -1,7 +1,8 @@
 import { Order, Product, CartItem, User } from '../types';
 import { supabase } from '../lib/supabase';
 
-export const TELEGRAM_BOT_TOKEN = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '8969024175:AAEzzmDhUJJaq9mtMM2EbCceL5QRalqra1U';
+// Bot tokeni bu yerda SAQLANMAYDI: barcha so'rovlar /api/telegram/send server proksisi orqali o'tadi.
+const TELEGRAM_PROXY_URL = '/api/telegram/send';
 export const TELEGRAM_ADMIN_CHAT_ID = '7373118052';
 export const TELEGRAM_BOT_USERNAME = 'elrizo_bot';
 
@@ -22,13 +23,13 @@ function escapeHtml(text: string = ''): string {
  */
 export async function sendTelegramMessage(text: string, chatId = TELEGRAM_ADMIN_CHAT_ID): Promise<{ success: boolean; error?: string }> {
   try {
-    const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
-    const response = await fetch(url, {
+    const response = await fetch(TELEGRAM_PROXY_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        method: 'sendMessage',
         chat_id: chatId,
         text,
         parse_mode: 'HTML',
@@ -57,13 +58,13 @@ export async function sendTelegramMessage(text: string, chatId = TELEGRAM_ADMIN_
  */
 export async function sendTelegramPhoto(photoUrl: string, caption: string, chatId = TELEGRAM_ADMIN_CHAT_ID): Promise<{ success: boolean; error?: string }> {
   try {
-    const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`;
-    const response = await fetch(url, {
+    const response = await fetch(TELEGRAM_PROXY_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        method: 'sendPhoto',
         chat_id: chatId,
         photo: photoUrl,
         caption,
@@ -403,48 +404,8 @@ export async function findTelegramChatIdByUsername(usernameInput: string): Promi
     console.warn("Supabase telegram user lookup error:", err);
   }
 
-  // 5. Telegram Bot API getUpdates orqali tekshirish (fallback)
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates`);
-    const data = await res.json();
-    if (data.ok && Array.isArray(data.result)) {
-      const knownMap: Record<string, { id: string; name: string }> = {};
-      let matchedChatId: string | null = null;
-      let matchedName: string | undefined = undefined;
-
-      for (const update of data.result) {
-        const from = update.message?.from || update.callback_query?.from;
-        const chat = update.message?.chat;
-        if (from) {
-          const uName = (from.username || '').toLowerCase();
-          const fName = from.first_name || '';
-          const cId = String(chat?.id || from.id);
-          if (uName) {
-            knownMap[uName] = { id: cId, name: fName };
-            if (uName === clean) {
-              matchedChatId = cId;
-              matchedName = fName;
-            }
-          }
-          if (String(from.id) === clean) {
-            matchedChatId = cId;
-            matchedName = fName;
-          }
-        }
-      }
-
-      // Keshga yangilash
-      try {
-        localStorage.setItem('elrizo_known_tg_users', JSON.stringify(knownMap));
-      } catch {}
-
-      if (matchedChatId) {
-        return { chatId: matchedChatId, firstName: matchedName, inBot: true };
-      }
-    }
-  } catch (err) {
-    console.warn("getUpdates exception:", err);
-  }
+  // getUpdates fallback olib tashlandi: webhook yoqilgan botda u ishlamaydi va
+  // bot tokenini brauzerga chiqarishni talab qiladi. Tekshiruv /api/telegram orqali bajariladi.
 
   // Foydalanuvchi botga hali kirmagan
   return { chatId: null, inBot: false };

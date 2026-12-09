@@ -19,7 +19,7 @@ import { AbandonedCartModal } from './AbandonedCartModal';
 import { ScrollToTopButton } from './ScrollFeatures';
 import { TelegramFloatingButton } from './TelegramFloatingButton';
 import { useStore } from '../store/useStore';
-import { supabase, isAdminUser } from '../lib/supabase';
+import { supabase, establishServerSession } from '../lib/supabase';
 import { User } from '../types';
 import { CheckCircle, Info, AlertTriangle, AlertCircle, X } from 'lucide-react';
 
@@ -90,12 +90,15 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
 
       if (session?.user) {
         const email = session.user.email || '';
-        const isAdmin = isAdminUser(email);
         const meta = session.user.user_metadata || {};
         const fullName = meta.full_name || meta.name || email.split('@')[0];
 
         const currentUser = useStore.getState().user;
         if (!currentUser || currentUser.email !== email) {
+          // Server sessiyasini ochish: rolni (admin/user) faqat server belgilaydi
+          void establishServerSession(session.access_token).then((server) => {
+          if (!server.ok) return;
+          const isAdmin = server.role === 'admin';
           const userObj: User = {
             id: session.user.id || (isAdmin ? 'admin-otabek' : `usr-${Date.now()}`),
             fullName: isAdmin ? "Otabek Jo'rayev (Bosh Administrator)" : fullName,
@@ -125,6 +128,7 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
                   : `Xush kelibsiz, ${userObj.fullName}! (Google orqali kirdingiz)`),
             'success'
           );
+          });
         }
       }
     });
