@@ -13,6 +13,7 @@ import { INITIAL_PROMO_CODES } from '@/data/promoCodes';
 import { calculateMonthlyPaymentQuick } from '@/utils/calculator';
 import { getStorageOptions } from '@/utils/productVariants';
 import { getSupabaseAdmin } from './supabaseAdmin';
+import type { PromoCode } from '@/types';
 
 export const CASHBACK_MAX_SHARE = 0.3;
 const ALLOWED_MONTHS = [3, 6, 12, 24] as const;
@@ -109,6 +110,34 @@ async function loadCatalog(ids: string[]): Promise<Map<string, CatalogEntry>> {
   return catalog;
 }
 
+/** Promokod: avval bazadagi promo_codes (admin qo'shganlari ham), jadval bo'lmasa — koddagi ro'yxat */
+async function findPromo(code: string): Promise<PromoCode | null> {
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .from('promo_codes')
+      .select('id, code, discount_type, discount_value, description, min_order_amount, expires_at, is_active')
+      .eq('code', code)
+      .limit(1)
+      .maybeSingle();
+    if (!error) {
+      if (!data) return null;
+      return {
+        id: String(data.id),
+        code: String(data.code),
+        discountType: data.discount_type === 'fixed' ? 'fixed' : 'percentage',
+        discountValue: toNum(data.discount_value),
+        description: String(data.description ?? ''),
+        minOrderAmount: toNum(data.min_order_amount),
+        expiresAt: data.expires_at ?? undefined,
+        isActive: data.is_active !== false,
+      };
+    }
+  } catch (e) {
+    console.warn("promo_codes jadvalini o'qib bo'lmadi:", e);
+  }
+  return INITIAL_PROMO_CODES.find((p) => p.code.toUpperCase() === code) || null;
+}
+
 function normalizeMonths(v: unknown): Months | null {
   const n = Math.floor(toNum(v));
   return (ALLOWED_MONTHS as readonly number[]).includes(n) ? (n as Months) : null;
@@ -124,7 +153,7 @@ async function promoUsedByPhone(code: string, phone: string): Promise<boolean> {
     const { data, error } = await getSupabaseAdmin()
       .from('nasiya_orders')
       .select('phone, status')
-      .ilike('promo_code', code)
+      .eq('promo_code', code)
       .neq('status', 'cancelled')
       .limit(500);
     if (error || !data) return false;
@@ -181,7 +210,7 @@ export async function priceOrder(body: any): Promise<PricingResult | PricingErro
   let promoRejected: PricingResult['promoRejected'] = null;
   const rawPromo = String(body?.promoCode ?? '').trim().toUpperCase();
   if (rawPromo) {
-    const promo = INITIAL_PROMO_CODES.find((p) => p.code.toUpperCase() === rawPromo);
+    const promo = /^[A-Z0-9_-]{2,40}$/.test(rawPromo) ? await findPromo(rawPromo) : null;
     const expired = promo?.expiresAt ? new Date(promo.expiresAt).getTime() < Date.now() : false;
     // Yaroqsiz promokod buyurtmani to'xtatmaydi — faqat chegirma berilmaydi
     if (!promo || !promo.isActive || expired) {
@@ -193,7 +222,7 @@ export async function priceOrder(body: any): Promise<PricingResult | PricingErro
     } else {
       discountAmount =
         promo.discountType === 'percentage'
-          ? Math.round(subtotal * (promo.discountValue / 100))
+          ? Math.round(subtotal * (Math.min(100, promo.discountValue) / 100))
           : Math.min(promo.discountValue, subtotal);
       promoCode = promo.code;
     }

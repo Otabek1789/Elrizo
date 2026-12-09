@@ -1,14 +1,13 @@
 // Foydalanuvchi profili API: har kim FAQAT o'z profilini (sessiyadagi email bo'yicha) o'qiy va yoza oladi.
 // is_admin / role ni brauzer belgilay olmaydi — ular sessiyadan olinadi.
+// Moliyaviy maydonlar (keshbek balansi, nasiya limiti) ham faqat server tomonidan o'zgartiriladi
+// (buyurtma yaratilganda /api/orders orqali) — brauzer ularni yubora olsa ham e'tiborga olinmaydi.
 import { requireSession } from '@/lib/server/session';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
-const EDITABLE = [
-  'full_name', 'phone', 'city', 'address', 'passport_or_pinfl', 'avatar_url',
-  'scoring_limit', 'used_limit', 'cashback_balance', 'loyalty_card_number',
-];
+const EDITABLE = ['full_name', 'phone', 'city', 'address', 'passport_or_pinfl', 'avatar_url', 'loyalty_card_number'];
 
 export async function GET(req: Request) {
   const session = requireSession(req);
@@ -21,7 +20,16 @@ export async function GET(req: Request) {
     .maybeSingle();
 
   if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
-  return Response.json({ ok: true, data: data || null });
+
+  // Keshbek tarixi (jadval bo'lmasa bo'sh)
+  const { data: txs } = await getSupabaseAdmin()
+    .from('cashback_transactions')
+    .select('id, order_id, type, amount, description, created_at')
+    .eq('user_email', session.email)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  return Response.json({ ok: true, data: data || null, cashbackTransactions: txs || [] });
 }
 
 export async function PUT(req: Request) {

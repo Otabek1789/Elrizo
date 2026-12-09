@@ -25,6 +25,10 @@ import {
   saveReviewToSupabase,
   deleteReviewFromSupabase,
   fetchPromoCodesFromSupabase,
+  fetchAllPromoCodesAdmin,
+  savePromoCodeToServer,
+  deletePromoCodeFromServer,
+  fetchMyCashbackHistory,
   setupSupabaseRealtime,
   fetchServerSession
 } from '../lib/supabase';
@@ -78,7 +82,8 @@ interface StoreState {
 
   // Orders & BNPL Applications (Persisted in localStorage & synced with Supabase)
   orders: Order[];
-  addOrder: (order: Order) => Promise<void>;
+  /** opts: SMS tasdiqlash tokeni (nasiya) yoki Telegram Mini App imzosi — server ularsiz buyurtmani qabul qilmaydi */
+  addOrder: (order: Order, opts?: { phoneVerification?: string; tgInitData?: string }) => Promise<void>;
   updateOrderStatus: (orderId: string, status: Order['status']) => void;
   deleteOrder: (orderId: string) => void;
   clearAllOrders: () => void;
@@ -93,6 +98,8 @@ interface StoreState {
   closeLoginRequiredModal: () => void;
   loginWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
+  /** Keshbek balansi/tarixi va mijozning buyurtmalarini serverdan yangilash (har qanday kirish usulidan keyin) */
+  syncAccountFromServer: () => Promise<void>;
   updateUserProfile: (updates: Partial<User>) => void;
 
   // Supabase Status
@@ -736,24 +743,43 @@ export const useStore = create<StoreState>()(
       },
 
       addPromoCode: (promo: PromoCode) => {
-        set((state) => ({
-          promoCodes: [promo, ...state.promoCodes],
-        }));
-        get().addToast(
-          get().language === 'ru' ? `Промокод "${promo.code}" успешно добавлен!` : `Promokod "${promo.code}" muvaffaqiyatli qo'shildi!`,
-          'success'
-        );
+        const ru = get().language === 'ru';
+        // Bazaga yoziladi — shundagina mijozlar uni ishlata oladi va server chegirmani tan oladi
+        savePromoCodeToServer(promo).then((res) => {
+          if (!res.ok) {
+            get().addToast(
+              ru ? `Промокод не сохранён: ${res.error || 'ошибка'}` : `Promokod saqlanmadi: ${res.error || 'xatolik'}`,
+              'error'
+            );
+            return;
+          }
+          set((state) => ({
+            promoCodes: [promo, ...state.promoCodes.filter((p) => p.id !== promo.id)],
+          }));
+          get().addToast(
+            ru ? `Промокод "${promo.code}" успешно добавлен!` : `Promokod "${promo.code}" muvaffaqiyatli qo'shildi!`,
+            'success'
+          );
+        });
       },
 
       togglePromoCode: (id: string) => {
-        set((state) => ({
-          promoCodes: state.promoCodes.map((p) =>
-            p.id === id ? { ...p, isActive: !p.isActive } : p
-          ),
-        }));
+        const promo = get().promoCodes.find((p) => p.id === id);
+        if (!promo) return;
+        const updated = { ...promo, isActive: !promo.isActive };
+        set((state) => ({ promoCodes: state.promoCodes.map((p) => (p.id === id ? updated : p)) }));
+        savePromoCodeToServer(updated).then((res) => {
+          if (res.ok) return;
+          // Saqlanmadi — avvalgi holatga qaytarish
+          set((state) => ({ promoCodes: state.promoCodes.map((p) => (p.id === id ? promo : p)) }));
+          get().addToast(get().language === 'ru' ? 'Не удалось изменить промокод' : "Promokodni o'zgartirib bo'lmadi", 'error');
+        });
       },
 
       deletePromoCode: (id: string) => {
+        deletePromoCodeFromServer(id).then((ok) => {
+          if (!ok) get().addToast(get().language === 'ru' ? 'Не удалось удалить промокод на сервере' : "Promokod serverdan o'chirilmadi", 'error');
+        });
         set((state) => ({
           promoCodes: state.promoCodes.filter((p) => p.id !== id),
           appliedPromoCode: state.appliedPromoCode?.id === id ? null : state.appliedPromoCode,
@@ -828,7 +854,7 @@ export const useStore = create<StoreState>()(
 
       // Orders (Local Storage + Supabase sync)
       orders: [],
-      addOrder: async (order: Order) => {
+      addOrder: async (order: Order, opts?: { phoneVerification?: string; tgInitData?: string }) => {
         // Avval server: u summani qayta hisoblaydi va mos kelmasa buyurtmani rad etadi.
         // Rad etilsa — mahalliy holat (keshbek, promokod, qoldiq) o'zgartirilmaydi va xato tashlanadi.
         // Tarmoq/server xatosida esa avvalgidek buyurtma qurilmada saqlanadi.
@@ -850,17 +876,21 @@ export const useStore = create<StoreState>()(
           discountAmount: order.discountAmount,
           cashbackEarned: order.cashbackEarned,
           cashbackSpent: order.cashbackSpent,
+          phoneVerification: opts?.phoneVerification,
+          tgInitData: opts?.tgInitData,
         }).catch((e) => {
           console.error('Supabase order sync error:', e);
           return { success: false as const, error: 'network_error', status: 0, details: null };
         });
-        if (!saveResult.success && (saveResult.status === 400 || saveResult.status === 409)) {
+        if (!saveResult.success && [400, 401, 409].includes(saveResult.status)) {
           const err: any = new Error(saveResult.error || 'order_rejected');
           err.orderRejected = true;
           err.code = saveResult.error;
           err.details = saveResult.details;
           throw err;
         }
+        // Keshbek balansini faqat server o'zgartiradi — uning javobidagi yangi balans ishlatiladi
+        const serverCashbackBalance = saveResult.success ? (saveResult as any).cashbackBalance ?? null : null;
 
         const promoCodeUsed = order.appliedPromoCode?.trim().toUpperCase();
         const isFirstOrder = get().orders.length === 0;
@@ -934,43 +964,10 @@ export const useStore = create<StoreState>()(
           // Update user cashback, scoring limit & referral
           let updatedTransactions = [...state.cashbackTransactions];
           if (updatedUser) {
-            let bal = updatedUser.cashbackBalance || 0;
-            if (spentCashback > 0 && bal >= spentCashback) {
-              bal -= spentCashback;
-              updatedTransactions.unshift({
-                id: `tx-spend-${Date.now()}`,
-                orderId: order.contractNumber || order.id,
-                type: 'spent',
-                amount: spentCashback,
-                date: new Date().toISOString(),
-                description: `${order.contractNumber || order.id} buyurtmada keshbek ishlatildi`,
-              });
+            // Keshbek (yechish ham, 1% mukofot ham) serverda atomar hisoblanadi
+            if (serverCashbackBalance !== null) {
+              updatedUser.cashbackBalance = serverCashbackBalance;
             }
-            if (earnedCashback > 0) {
-              bal += earnedCashback;
-              updatedTransactions.unshift({
-                id: `tx-earn-${Date.now() + 1}`,
-                orderId: order.contractNumber || order.id,
-                type: 'earned',
-                amount: earnedCashback,
-                date: new Date().toISOString(),
-                description: `${order.contractNumber || order.id} xarididan 1% keshbek`,
-              });
-            }
-            if (refCode && isFirstOrder) {
-              const refBonus = 50000;
-              bal += refBonus;
-              updatedTransactions.unshift({
-                id: `tx-ref-${Date.now() + 2}`,
-                orderId: order.contractNumber || order.id,
-                type: 'earned',
-                amount: refBonus,
-                date: new Date().toISOString(),
-                description: `Referal taklifnomasi (${refCode}) uchun welcome bonus`,
-              });
-              updatedUser.referralEarnings = (updatedUser.referralEarnings || 0) + refBonus;
-            }
-            updatedUser.cashbackBalance = bal;
 
             if (order.paymentMode === 'installment') {
               updatedUser.scoringLimit = Math.max(updatedUser.scoringLimit || 0, 25000000);
@@ -1017,6 +1014,11 @@ export const useStore = create<StoreState>()(
 
         // Ombor qoldig'i endi serverda (/api/orders POST) kamaytiriladi — brauzer tovarlarni o'zgartira olmaydi
         void stockUpdates;
+        if (serverCashbackBalance !== null) {
+          fetchMyCashbackHistory()
+            .then((history) => { if (history) set({ cashbackTransactions: history }); })
+            .catch(() => {});
+        }
         const latestUser = get().user;
         if (latestUser?.email) {
           saveUserProfileToSupabase(latestUser).catch(() => {});
@@ -1283,11 +1285,20 @@ export const useStore = create<StoreState>()(
             usedLimit: cloudProfile?.usedLimit || 0,
             isAdmin,
             role: isAdmin ? 'admin' : 'user',
-            cashbackBalance: 0,
+            // Keshbek balansi faqat serverdan (brauzer uni o'zgartira olmaydi)
+            cashbackBalance: cloudProfile?.cashbackBalance || 0,
             loyaltyCardNumber: undefined,
           };
 
           set({ user: userObj, isAuthOpen: false, cashbackTransactions: [] });
+          fetchMyCashbackHistory()
+            .then((history) => { if (history) set({ cashbackTransactions: history }); })
+            .catch(() => {});
+          if (!isAdmin) {
+            fetchOrdersFromSupabase(true)
+              .then((mine) => { if (mine.length > 0) set({ orders: mine }); })
+              .catch(() => {});
+          }
 
           // Supabase-ga profilni darhol saqlash / yangilash
           saveUserProfileToSupabase(userObj).catch(() => {});
@@ -1317,6 +1328,30 @@ export const useStore = create<StoreState>()(
         }
       },
 
+      syncAccountFromServer: async () => {
+        const u = get().user;
+        if (!u?.email) return;
+        try {
+          const [profile, history, mine] = await Promise.all([
+            fetchUserProfileFromSupabase(u.email),
+            fetchMyCashbackHistory(),
+            u.isAdmin ? Promise.resolve([] as Order[]) : fetchOrdersFromSupabase(true),
+          ]);
+          // Shu orada boshqa foydalanuvchi kirgan bo'lsa — natijani tashlab yuboramiz
+          if (get().user?.email !== u.email) return;
+          const patch: Partial<StoreState> = {};
+          if (profile) patch.user = { ...get().user!, cashbackBalance: profile.cashbackBalance };
+          if (history) patch.cashbackTransactions = history;
+          if (mine.length > 0) {
+            const known = new Set(mine.map((o) => o.contractNumber));
+            patch.orders = [...mine, ...get().orders.filter((o) => !known.has(o.contractNumber))];
+          }
+          if (Object.keys(patch).length > 0) set(patch);
+        } catch (e) {
+          console.warn('Hisob ma\'lumotlarini serverdan yangilab bo\'lmadi:', e);
+        }
+      },
+
       logoutUser: () => {
         if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
           try {
@@ -1339,9 +1374,10 @@ export const useStore = create<StoreState>()(
           activePage: 'home',
           appliedPromoCode: null,
           useCashbackInCheckout: false,
-          // Admin serverdan barcha mijozlarning buyurtmalarini (PINFL, telefon, manzil) yuklaydi va ular
-          // localStorage'da saqlanadi — chiqishda ularni qurilmada qoldirmaslik kerak
-          ...(wasAdmin ? { orders: [] } : {}),
+          // Buyurtmalar (PINFL, telefon, manzil) va keshbek tarixi serverda saqlanadi va keyingi kirishda
+          // tiklanadi — chiqishda ularni shu qurilmada keyingi foydalanuvchiga qoldirmaymiz
+          orders: [],
+          cashbackTransactions: [],
         });
         get().addToast(
           get().language === 'ru' ? 'Вы вышли из системы' : 'Tizimdan chiqildi',
@@ -1406,9 +1442,17 @@ export const useStore = create<StoreState>()(
         if (isOk) {
           try {
             // 1. Orders (faqat admin uchun serverdan keladi; oddiy foydalanuvchida o'z qurilmasidagi buyurtmalar qoladi)
-            const remoteOrders = get().user?.isAdmin ? await fetchOrdersFromSupabase() : [];
+            // Admin — barcha buyurtmalar; mijoz — serverdagi o'z buyurtmalari (qurilmada hali yuborilmagan
+            // buyurtmalar bo'lsa, ular ham saqlanib qoladi)
+            const isAdminUser = Boolean(get().user?.isAdmin);
+            const remoteOrders = get().user ? await fetchOrdersFromSupabase(!isAdminUser) : [];
             if (remoteOrders && remoteOrders.length > 0) {
-              set({ orders: remoteOrders });
+              if (isAdminUser) {
+                set({ orders: remoteOrders });
+              } else {
+                const known = new Set(remoteOrders.map((o) => o.contractNumber));
+                set((state) => ({ orders: [...remoteOrders, ...state.orders.filter((o) => !known.has(o.contractNumber))] }));
+              }
             }
 
             // Buyurtmalar jadvali endi ommaviy emas, shuning uchun realtime o'rniga admin uchun davriy yangilash
@@ -1429,7 +1473,7 @@ export const useStore = create<StoreState>()(
             }
 
             // 3. Promo Codes
-            const remotePromo = await fetchPromoCodesFromSupabase();
+            const remotePromo = get().user?.isAdmin ? await fetchAllPromoCodesAdmin() : await fetchPromoCodesFromSupabase();
             if (remotePromo && remotePromo.length > 0) {
               set({ promoCodes: remotePromo });
             }
@@ -1439,7 +1483,9 @@ export const useStore = create<StoreState>()(
             if (currentUser?.email) {
               const cloudProfile = await fetchUserProfileFromSupabase(currentUser.email);
               if (cloudProfile) {
-                set({ user: { ...currentUser, ...cloudProfile, cashbackBalance: 0 } });
+                set({ user: { ...currentUser, ...cloudProfile } });
+                const history = await fetchMyCashbackHistory();
+                if (history) set({ cashbackTransactions: history });
               }
             }
 

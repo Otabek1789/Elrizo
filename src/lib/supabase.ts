@@ -171,7 +171,7 @@ export async function signOutFromSupabase() {
 // ==============================================================================
 
 /** Server API ga JSON so'rov (cookie avtomatik yuboriladi) */
-async function api<T = any>(path: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
+async function api<T = any>(path: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T | null; error?: string; raw?: any }> {
   try {
     const res = await fetch(path, {
       method,
@@ -188,6 +188,7 @@ async function api<T = any>(path: string, method: string, body?: unknown): Promi
       status: res.status,
       data: (json?.data ?? json) as T,
       error: json?.error,
+      raw: json,
     };
   } catch (err: any) {
     return { ok: false, status: 0, data: null, error: err?.message || 'network_error' };
@@ -249,19 +250,27 @@ export async function saveOrderToSupabase(orderPayload: {
   discountAmount?: number;
   cashbackEarned?: number;
   cashbackSpent?: number;
+  phoneVerification?: string;
+  tgInitData?: string;
 }) {
   const res = await api('/api/orders', 'POST', orderPayload);
   if (!res.ok) {
     console.warn('Buyurtmani saqlashda xatolik:', res.error);
     return { success: false, error: res.error, status: res.status, details: res.data as any };
   }
-  return { success: true, data: res.data };
+  return {
+    success: true,
+    data: res.data,
+    status: res.status,
+    cashbackBalance: typeof res.raw?.cashbackBalance === 'number' ? (res.raw.cashbackBalance as number) : null,
+  };
 }
 
 /** Faqat admin uchun: barcha buyurtmalar. Oddiy foydalanuvchiga bo'sh ro'yxat qaytadi. */
-export async function fetchOrdersFromSupabase(): Promise<Order[]> {
+/** Admin: barcha buyurtmalar. mine = true — tizimga kirgan mijozning o'z buyurtmalari */
+export async function fetchOrdersFromSupabase(mine = false): Promise<Order[]> {
   try {
-    const res = await api<any[]>('/api/orders', 'GET');
+    const res = await api<any[]>(mine ? '/api/orders?mine=1' : '/api/orders', 'GET');
     const data = res.ok && Array.isArray(res.data) ? res.data : null;
     if (!data) return [];
     return data.map((d: any) => ({
@@ -460,6 +469,66 @@ export async function seedInitialProductsToSupabase(products: Product[]): Promis
 // 3. USER PROFILES / FOYDALANUVCHILAR (user_profiles)
 // ==============================================================================
 
+/** Sessiya egasining keshbek tarixi (serverdagi yagona manba) */
+export async function fetchMyCashbackHistory(): Promise<CashbackTransaction[] | null> {
+  const res = await api<any>('/api/profile', 'GET');
+  if (!res.ok || !Array.isArray(res.raw?.cashbackTransactions)) return null;
+  return res.raw.cashbackTransactions.map((t: any) => ({
+    id: String(t.id),
+    orderId: t.order_id || undefined,
+    type: t.type === 'spent' ? 'spent' : 'earned',
+    amount: Number(t.amount) || 0,
+    date: t.created_at || new Date().toISOString(),
+    description: t.description || '',
+  }));
+}
+
+/** Telefon raqamiga SMS kod yuborish (kod serverda yaratiladi) */
+export async function requestPhoneOtp(phone: string): Promise<
+  { ok: true; challenge: string; demoCode?: string } | { ok: false; error: string }
+> {
+  const res = await api<any>('/api/otp/send', 'POST', { phone });
+  if (!res.ok || !res.raw?.challenge) return { ok: false, error: res.error || 'otp_failed' };
+  return { ok: true, challenge: res.raw.challenge, demoCode: res.raw.demo ? String(res.raw.demoCode) : undefined };
+}
+
+/** SMS kodni tekshirish: muvaffaqiyatli bo'lsa buyurtma uchun token qaytadi */
+export async function verifyPhoneOtp(challenge: string, code: string): Promise<
+  { ok: true; verification: string } | { ok: false; error: string }
+> {
+  const res = await api<any>('/api/otp/verify', 'POST', { challenge, code });
+  if (!res.ok || !res.raw?.verification) return { ok: false, error: res.error || 'wrong_code' };
+  return { ok: true, verification: res.raw.verification };
+}
+
+// ---------- Promokodlar (admin) ----------
+const mapPromo = (d: any): PromoCode => ({
+  id: d.id,
+  code: d.code,
+  discountType: d.discount_type,
+  discountValue: Number(d.discount_value),
+  description: d.description,
+  minOrderAmount: Number(d.min_order_amount) || 0,
+  expiresAt: d.expires_at || undefined,
+  isActive: Boolean(d.is_active),
+  usageCount: Number(d.usage_count) || 0,
+});
+
+export async function fetchAllPromoCodesAdmin(): Promise<PromoCode[] | null> {
+  const res = await api<any[]>('/api/promo-codes', 'GET');
+  return res.ok && Array.isArray(res.data) ? res.data.map(mapPromo) : null;
+}
+
+export async function savePromoCodeToServer(promo: PromoCode): Promise<{ ok: boolean; error?: string }> {
+  const res = await api('/api/promo-codes', 'POST', promo);
+  return { ok: res.ok, error: res.error };
+}
+
+export async function deletePromoCodeFromServer(id: string): Promise<boolean> {
+  const res = await api(`/api/promo-codes?id=${encodeURIComponent(id)}`, 'DELETE');
+  return res.ok;
+}
+
 /** Faqat sessiya egasining o'z profili (email parametri moslik uchun qoldirilgan) */
 export async function fetchUserProfileFromSupabase(email: string): Promise<User | null> {
   try {
@@ -652,16 +721,7 @@ export async function fetchPromoCodesFromSupabase(): Promise<PromoCode[] | null>
 
     if (error || !data) return null;
 
-    return data.map((d: any) => ({
-      id: d.id,
-      code: d.code,
-      discountType: d.discount_type,
-      discountValue: Number(d.discount_value),
-      description: d.description,
-      minOrderAmount: Number(d.min_order_amount) || 0,
-      isActive: Boolean(d.is_active),
-      usageCount: Number(d.usage_count) || 0,
-    }));
+    return data.map(mapPromo);
   } catch {
     return null;
   }

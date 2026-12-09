@@ -161,6 +161,12 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
     }
   }, [language]);
 
+  // Har qanday usul bilan kirilgandan so'ng (email, Google, Telegram) keshbek va buyurtmalarni serverdan olish
+  const accountEmail = useStore((s) => s.user?.email);
+  useEffect(() => {
+    if (accountEmail) void useStore.getState().syncAccountFromServer();
+  }, [accountEmail]);
+
   // Har safar sahifa o'zgarganda yuqoriga aylantirish
   useEffect(() => {
     if (typeof window !== 'undefined') {

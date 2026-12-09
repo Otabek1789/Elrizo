@@ -1,12 +1,16 @@
 // Buyurtmalar API.
-//  GET    — faqat admin: barcha buyurtmalar (mijozlarning shaxsiy ma'lumotlari bor!)
-//  POST   — istalgan xaridor: yangi buyurtma yaratish (mavjudini ustidan yozib bo'lmaydi)
+//  GET    — admin: barcha buyurtmalar; ?mine=1 — tizimga kirgan mijozning o'z buyurtmalari
+//  POST   — tizimga kirgan mijoz (yoki imzosi tekshirilgan Telegram Mini App foydalanuvchisi):
+//           yangi buyurtma. Summa serverda qayta hisoblanadi, nasiya uchun telefon SMS bilan tasdiqlangan
+//           bo'lishi shart, keshbek balansdan atomar yechiladi.
 //  PATCH  — faqat admin: holatni o'zgartirish
 //  DELETE — faqat admin
 import { getSession, requireAdmin } from '@/lib/server/session';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import { getClientIp, isRateLimited, tooManyRequests } from '@/lib/server/rateLimit';
 import { priceOrder } from '@/lib/server/pricing';
+import { readPhoneVerifiedToken } from '@/lib/server/otp';
+import { verifyTelegramInitData } from '@/lib/server/telegramInitData';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +26,39 @@ const num = (v: unknown) => {
 // Summalar manfiy bo'la olmaydi (aks holda to'lov webhook'lari va hisobotlar buziladi)
 const money = (v: unknown) => Math.max(0, Math.round(num(v)));
 
+// Buyurtma egasi: sayt sessiyasi yoki Telegram Mini App imzosi
+function resolveCustomer(req: Request, body: any): { sub: string; email: string } | null {
+  const session = getSession(req);
+  if (session) return { sub: session.sub, email: session.email };
+  const tgUser = verifyTelegramInitData(body?.tgInitData);
+  if (tgUser) {
+    const identifier = (tgUser.username || String(tgUser.id)).toLowerCase();
+    return { sub: `tg:${tgUser.id}`, email: `${identifier}@telegram.org` };
+  }
+  return null;
+}
+
+// Jadvalda hali yangi ustunlar bo'lmasa (supabase_tables.sql ishga tushirilmagan) — ularsiz qayta urinish
+const OPTIONAL_COLUMNS = ['user_email', 'phone_verified'] as const;
+const isMissingColumn = (error: { code?: string; message?: string } | null) =>
+  !!error && (error.code === 'PGRST204' || /column .* does not exist|Could not find the '.*' column/i.test(error.message || ''));
+
 export async function GET(req: Request) {
+  // Mijozning o'z buyurtmalari (qurilmadagi tarix server bilan tiklanadi)
+  if (new URL(req.url).searchParams.get('mine') === '1') {
+    const session = getSession(req);
+    if (!session) return Response.json({ ok: false, error: 'unauthorized' }, { status: 401 });
+    const { data, error } = await getSupabaseAdmin()
+      .from('nasiya_orders')
+      .select('*')
+      .eq('user_email', session.email)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    // Ustun hali yo'q bo'lsa — bo'sh ro'yxat (xato emas)
+    if (error) return Response.json({ ok: true, data: [] });
+    return Response.json({ ok: true, data: data || [] });
+  }
+
   const auth = requireAdmin(req);
   if (auth instanceof Response) return auth;
 
@@ -56,6 +92,22 @@ export async function POST(req: Request) {
   }
 
   const isAdmin = getSession(req)?.role === 'admin';
+
+  // Mijoz buyurtmasi faqat tizimga kirgan foydalanuvchidan qabul qilinadi
+  const customer = isAdmin ? null : resolveCustomer(req, body);
+  if (!isAdmin && !customer) {
+    return Response.json({ ok: false, error: 'login_required' }, { status: 401 });
+  }
+
+  // Nasiya: telefon raqami SMS kod bilan tasdiqlangan bo'lishi shart (Telegram Mini App bundan mustasno —
+  // u yerda shaxs Telegram imzosi bilan tasdiqlangan, telefon esa "tasdiqlanmagan" deb belgilanadi)
+  let phoneVerified = false;
+  if (customer && body?.paymentMode === 'installment' && !body?.tgInitData) {
+    const verified = readPhoneVerifiedToken(body?.phoneVerification, customer.sub, body?.phone);
+    if (!verified) return Response.json({ ok: false, error: 'phone_not_verified' }, { status: 400 });
+    phoneVerified = verified.real;
+  }
+
   const requestedStatus = String(body?.status || 'pending');
   const status = isAdmin
     ? (STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : 'pending'
@@ -116,9 +168,10 @@ export async function POST(req: Request) {
     row.promo_code = priced.promoCode;
     row.discount_amount = priced.discountAmount;
     row.cashback_spent = priced.cashbackSpent;
-    // Keshbek mukofoti brauzerda hisoblanadi; server uni summaning 10% i bilan cheklaydi
-    row.cashback_earned = Math.min(row.cashback_earned, Math.round(priced.total * 0.1));
+    // Keshbek: har bir xariddan 1% (serverda hisoblanadi)
+    row.cashback_earned = Math.round(priced.total * 0.01);
   }
+  const extra: Record<string, unknown> = customer ? { user_email: customer.email, phone_verified: phoneVerified } : {};
 
   if (!isAdmin && (items.length === 0 || row.total_price <= 0)) {
     return Response.json({ ok: false, error: 'invalid_order' }, { status: 400 });
@@ -130,39 +183,82 @@ export async function POST(req: Request) {
 
   const db = getSupabaseAdmin();
 
-  // Mijoz boshqa birovning buyurtmasini ustidan yoza olmasligi uchun faqat INSERT
-  const query = isAdmin
-    ? db.from('nasiya_orders').upsert([row], { onConflict: 'contract_number' }).select()
-    : db.from('nasiya_orders').insert([row]).select();
-  const { data, error } = await query;
+  // 1) Keshbekni yechish — buyurtma yozilishidan OLDIN va atomar (balans yetmasa hech narsa o'zgarmaydi)
+  if (customer && row.cashback_spent > 0) {
+    const { data: left, error: spendError } = await db.rpc('spend_cashback', {
+      p_email: customer.email,
+      p_amount: row.cashback_spent,
+    });
+    if (spendError || left === null || left === undefined) {
+      return Response.json({ ok: false, error: 'insufficient_cashback' }, { status: 409 });
+    }
+  }
+  const refundCashback = async () => {
+    if (customer && row.cashback_spent > 0) {
+      await db.rpc('add_cashback', { p_email: customer.email, p_amount: row.cashback_spent });
+    }
+  };
+
+  // 2) Buyurtmani yozish. Mijoz boshqa birovning buyurtmasini ustidan yoza olmasligi uchun faqat INSERT
+  const write = (r: Record<string, unknown>) =>
+    isAdmin
+      ? db.from('nasiya_orders').upsert([r], { onConflict: 'contract_number' }).select()
+      : db.from('nasiya_orders').insert([r]).select();
+  let { data, error } = await write({ ...row, ...extra });
+  if (error && isMissingColumn(error)) {
+    console.warn("nasiya_orders'da yangi ustunlar yo'q — supabase_tables.sql ni ishga tushiring");
+    const fallback: Record<string, unknown> = { ...row, ...extra };
+    for (const c of OPTIONAL_COLUMNS) delete fallback[c];
+    ({ data, error } = await write(fallback));
+  }
 
   if (error) {
+    await refundCashback().catch((e) => console.error('Keshbekni qaytarib bo\'lmadi:', e));
     const conflict = error.code === '23505';
     return Response.json({ ok: false, error: conflict ? 'already_exists' : error.message }, { status: conflict ? 409 : 500 });
   }
 
-  // Ombordagi qoldiqni serverda kamaytirish (avval brauzer o'zi yozardi)
+  // 3) Keshbek tarixi, mukofot, promokod hisobi va ombor qoldig'i (buyurtma allaqachon saqlangan —
+  //    bu qadamlardagi xato buyurtmani bekor qilmaydi, faqat logga yoziladi)
+  let cashbackBalance: number | null = null;
+  if (customer && priced) {
+    try {
+      const now = Date.now();
+      const txs: Record<string, unknown>[] = [];
+      if (row.cashback_spent > 0) {
+        txs.push({ id: `cb-${contractNumber}-spent`, order_id: contractNumber, user_email: customer.email, type: 'spent',
+          amount: row.cashback_spent, description: `${contractNumber} buyurtmada keshbek ishlatildi` });
+      }
+      if (row.cashback_earned > 0) {
+        const { data: bal } = await db.rpc('add_cashback', { p_email: customer.email, p_amount: row.cashback_earned });
+        if (typeof bal === 'number' || typeof bal === 'string') cashbackBalance = Number(bal);
+        txs.push({ id: `cb-${contractNumber}-earned`, order_id: contractNumber, user_email: customer.email, type: 'earned',
+          amount: row.cashback_earned, description: `${contractNumber} xarididan 1% keshbek`, created_at: new Date(now + 1).toISOString() });
+      }
+      if (txs.length) await db.from('cashback_transactions').insert(txs);
+      if (cashbackBalance === null) {
+        const { data: prof } = await db.from('user_profiles').select('cashback_balance').eq('email', customer.email).maybeSingle();
+        if (prof) cashbackBalance = num(prof.cashback_balance);
+      }
+    } catch (e) {
+      console.warn('Keshbek yozuvlarida xatolik:', e);
+    }
+    if (priced.promoCode) {
+      await db.rpc('increment_promo_usage', { p_code: priced.promoCode }).then(undefined, () => {});
+    }
+  }
+
   if (!isAdmin || !body?.skipStock) {
     for (const item of items) {
       const productId = str(item?.productId, 100);
       const qty = Math.max(1, Math.min(100, Math.floor(num(item?.quantity) || 1)));
       if (!productId) continue;
-      try {
-        const { data: p } = await db.from('products').select('stock_count').eq('id', productId).maybeSingle();
-        if (p) {
-          const left = Math.max(0, num(p.stock_count) - qty);
-          await db
-            .from('products')
-            .update({ stock_count: left, in_stock: left > 0, updated_at: new Date().toISOString() })
-            .eq('id', productId);
-        }
-      } catch (e) {
-        console.warn('Qoldiqni yangilashda xatolik:', e);
-      }
+      const { error: stockError } = await db.rpc('decrement_stock', { p_id: productId, p_qty: qty });
+      if (stockError && stockError.code !== 'PGRST202') console.warn('Qoldiqni yangilashda xatolik:', stockError.message);
     }
   }
 
-  return Response.json({ ok: true, data });
+  return Response.json({ ok: true, data, cashbackBalance, phoneVerified });
 }
 
 export async function PATCH(req: Request) {

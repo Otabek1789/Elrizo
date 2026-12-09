@@ -31,7 +31,8 @@ import { useStore } from '../store/useStore';
 import { formatPrice, calculateMonthlyPaymentQuick, calculateInstallment, addMonthsToDate } from '../utils/calculator';
 import { PaymentMode, ScoringResult, Order, OrderItem } from '../types';
 import { useTranslation } from '../utils/translations';
-import { sendVerificationSms, sendOrderConfirmedSms } from '../lib/smsService';
+import { sendOrderConfirmedSms } from '../lib/smsService';
+import { requestPhoneOtp, verifyPhoneOtp } from '../lib/supabase';
 import { CustomSelect } from '../components/CustomSelect';
 import { UZBEKISTAN_REGIONS } from '../data/regions';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
@@ -195,10 +196,14 @@ export const Checkout: React.FC = () => {
   const [scoringProgressText, setScoringProgressText] = useState<string>('');
   const [scoringResult, setScoringResult] = useState<ScoringResult | null>(null);
 
-  // SMS OTP xolati
-  const [serverOtpCode, setServerOtpCode] = useState<string>('7777');
+  // SMS OTP holati. Kod serverda yaratiladi va tekshiriladi: brauzerda faqat imzolangan challenge turadi.
+  // demoOtpCode — faqat SMS provayderi ulanmagan (demo) rejimda server qaytargan kod.
+  const [otpChallenge, setOtpChallenge] = useState<string>('');
+  const [demoOtpCode, setDemoOtpCode] = useState<string | null>(null);
+  const [phoneVerification, setPhoneVerification] = useState<string>('');
   const [isSendingSms, setIsSendingSms] = useState<boolean>(false);
-  const [isRealSmsDelivered, setIsRealSmsDelivered] = useState<boolean>(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const isRealSmsDelivered = Boolean(otpChallenge) && demoOtpCode === null;
 
   // Online to'lov tizimi (Uzum Pay, Payme, Click, Naqd)
   const [selectedOnlineProvider, setSelectedOnlineProvider] = useState<'uzumpay' | 'payme' | 'click' | 'cash'>('payme');
@@ -292,54 +297,80 @@ export const Checkout: React.FC = () => {
       return;
     }
 
+    if (await sendOtp()) setCurrentStep(2);
+  };
+
+  // Tasdiqlash kodini server orqali yuborish (birinchi marta va "qayta yuborish")
+  const sendOtp = async (): Promise<boolean> => {
+    if (isSendingSms) return false;
+    const ru = language === 'ru';
     setIsSendingSms(true);
-    let smsRes: Awaited<ReturnType<typeof sendVerificationSms>>;
     try {
-      smsRes = await sendVerificationSms(formData.phone);
-    } catch {
+      const res = await requestPhoneOtp(formData.phone);
+      if (!res.ok) {
+        const msg =
+          res.error === 'too_many_requests'
+            ? ru ? 'Слишком много запросов. Попробуйте через несколько минут.' : "Juda ko'p urinish. Bir necha daqiqadan so'ng qayta urinib ko'ring."
+            : res.error === 'unauthorized'
+            ? ru ? 'Сессия истекла. Войдите в аккаунт снова.' : 'Sessiya tugagan. Akkauntga qaytadan kiring.'
+            : res.error === 'invalid_phone'
+            ? ru ? 'Введите корректный номер телефона: +998 XX XXX XX XX' : "To'g'ri telefon raqamini kiriting: +998 XX XXX XX XX"
+            : ru ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.";
+        addToast(msg, 'error');
+        if (res.error === 'unauthorized') openLoginRequiredModal();
+        return false;
+      }
+      setOtpChallenge(res.challenge);
+      setDemoOtpCode(res.demoCode ?? null);
+      setPhoneVerification('');
+      setFormData((f) => ({ ...f, otpCode: '' }));
       addToast(
-        language === 'ru' ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.",
-        'error'
+        res.demoCode
+          ? ru ? `Код подтверждения для ${formData.phone}: ${res.demoCode}` : `${formData.phone} raqamiga tasdiqlash kodi: ${res.demoCode}`
+          : ru ? `На номер ${formData.phone} отправлено SMS с кодом` : `${formData.phone} raqamiga SMS kod yuborildi`,
+        res.demoCode ? 'info' : 'success'
       );
-      return;
+      return true;
+    } catch {
+      addToast(ru ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.", 'error');
+      return false;
     } finally {
       setIsSendingSms(false);
-    }
-
-    setServerOtpCode(smsRes.code);
-    setIsRealSmsDelivered(smsRes.isRealSmsSent);
-    setCurrentStep(2);
-
-    if (smsRes.isRealSmsSent) {
-      addToast(
-        language === 'ru' ? `На номер ${formData.phone} отправлено реальное SMS!` : `${formData.phone} raqamiga haqiqiy SMS yuborildi!`,
-        'success'
-      );
-    } else {
-      addToast(
-        language === 'ru' ? `Код подтверждения для ${formData.phone}: ${smsRes.code}` : `${formData.phone} raqamiga tasdiqlash kodi: ${smsRes.code}`,
-        'info'
-      );
     }
   };
 
   // SMS tekshirish
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isVerifyingOtp) return;
+    const ru = language === 'ru';
     const cleanOtp = formData.otpCode.trim();
-    // Haqiqiy SMS yuborilganda sinov kodi (7777) qabul qilinmaydi va xato xabarida kod oshkor qilinmaydi
-    const isAccepted = cleanOtp === serverOtpCode || (!isRealSmsDelivered && cleanOtp === '7777');
-    if (!isAccepted) {
-      addToast(
-        isRealSmsDelivered
-          ? (language === 'ru' ? 'Неверный код. Проверьте SMS и попробуйте снова.' : "Noto'g'ri SMS kod. SMS xabarni tekshirib, qayta kiriting.")
-          : (language === 'ru' ? `Неверный код. Введите ${serverOtpCode}` : `Noto'g'ri SMS kod. Tasdiqlash kodi: ${serverOtpCode}`),
-        'error'
-      );
+    if (!/^\d{4}$/.test(cleanOtp)) {
+      addToast(ru ? 'Введите 4-значный код' : '4 xonali kodni kiriting', 'warning');
       return;
     }
-    setCurrentStep(3);
-    addToast(t('checkoutSmsVerified'), 'success');
+    setIsVerifyingOtp(true);
+    try {
+      const res = await verifyPhoneOtp(otpChallenge, cleanOtp);
+      if (!res.ok) {
+        addToast(
+          res.error === 'expired'
+            ? ru ? 'Срок действия кода истёк. Отправьте код повторно.' : "Kodning muddati tugagan. Kodni qayta yuboring."
+            : res.error === 'too_many_requests'
+            ? ru ? 'Слишком много попыток. Отправьте новый код.' : "Urinishlar juda ko'p. Yangi kod yuboring."
+            : ru ? 'Неверный код. Проверьте SMS и попробуйте снова.' : "Noto'g'ri SMS kod. SMS xabarni tekshirib, qayta kiriting.",
+          'error'
+        );
+        return;
+      }
+      setPhoneVerification(res.verification);
+      setCurrentStep(3);
+      addToast(t('checkoutSmsVerified'), 'success');
+    } catch {
+      addToast(ru ? 'Ошибка сети. Попробуйте ещё раз.' : "Tarmoq xatosi. Qayta urinib ko'ring.", 'error');
+    } finally {
+      setIsVerifyingOtp(false);
+    }
   };
 
   // 3-Bosqich: Skoring tekshirish (Simulyatsiya)
@@ -401,7 +432,7 @@ export const Checkout: React.FC = () => {
         })),
       };
 
-      if (!(await submitOrder(newInstallmentOrder))) {
+      if (!(await submitOrder(newInstallmentOrder, { phoneVerification }))) {
         setScoringResult(null);
         return;
       }
@@ -414,15 +445,33 @@ export const Checkout: React.FC = () => {
 
   // Buyurtmani saqlash. Server summani qayta hisoblaydi: mos kelmasa buyurtma rad etiladi va
   // mijozga sababi ko'rsatiladi (false qaytadi). Tarmoq xatosida buyurtma qurilmada saqlanib qoladi.
-  const submitOrder = async (order: Order): Promise<boolean> => {
+  const submitOrder = async (order: Order, opts?: { phoneVerification?: string }): Promise<boolean> => {
     try {
-      await addOrder(order);
+      await addOrder(order, opts);
     } catch (err: any) {
       if (err?.orderRejected) {
         isPlacingOrderRef.current = false;
         const promoRejected = err.details?.promoRejected;
         if (promoRejected) removePromoCode();
         const ru = language === 'ru';
+        if (err.code === 'login_required') {
+          addToast(ru ? 'Войдите в аккаунт, чтобы оформить заказ.' : 'Buyurtma berish uchun akkauntga kiring.', 'error');
+          openLoginRequiredModal();
+          return false;
+        }
+        if (err.code === 'phone_not_verified') {
+          // 30 daqiqalik tasdiq muddati o'tgan — SMS bosqichiga qaytamiz
+          setPhoneVerification('');
+          setCurrentStep(2);
+          addToast(ru ? 'Подтверждение телефона истекло. Отправьте код повторно.' : "Telefon tasdig'i muddati tugagan. Kodni qayta yuboring.", 'error');
+          return false;
+        }
+        if (err.code === 'insufficient_cashback') {
+          if (useCashbackInCheckout) toggleUseCashbackInCheckout();
+          void useStore.getState().syncAccountFromServer();
+          addToast(ru ? 'Недостаточно кешбэка. Баланс обновлён — оформите заказ снова.' : "Keshbek yetarli emas. Balans yangilandi — qayta buyurtma bering.", 'error');
+          return false;
+        }
         const message =
           promoRejected === 'promo_already_used'
             ? ru ? 'Этот промокод уже был использован с этим номером. Проверьте итоговую сумму и оформите заказ снова.' : "Bu promokod shu raqam bilan avval ishlatilgan. Yakuniy summani tekshirib, qayta buyurtma bering."
@@ -1058,7 +1107,7 @@ export const Checkout: React.FC = () => {
                         autoFocus
                         value={formData.otpCode}
                         onChange={(e) => setFormData({ ...formData, otpCode: e.target.value })}
-                        placeholder={isRealSmsDelivered ? '••••' : serverOtpCode}
+                        placeholder={demoOtpCode ?? '••••'}
                         className="w-44 mx-auto text-center tracking-[12px] text-2xl font-black py-2.5 rounded-xl border-2 border-uzum-primary bg-white dark:bg-slate-900 text-gray-900 dark:text-white focus:ring-4 focus:ring-purple-100 dark:focus:ring-purple-900 outline-none"
                       />
                       <div className="text-xs font-semibold text-purple-700 dark:text-purple-300 mt-2 flex items-center justify-center gap-1.5">
@@ -1068,7 +1117,7 @@ export const Checkout: React.FC = () => {
                             <span>{language === 'ru' ? 'На ваш телефон отправлено реальное SMS-сообщение' : 'Telefoningizga haqiqiy SMS xabar yuborildi'}</span>
                           </>
                         ) : (
-                          <span>{language === 'ru' ? 'Код подтверждения:' : 'Tasdiqlash kodi:'} <strong className="text-amber-600 dark:text-amber-400 font-mono text-sm">{serverOtpCode}</strong></span>
+                          <span>{language === 'ru' ? 'Код подтверждения:' : 'Tasdiqlash kodi:'} <strong className="text-amber-600 dark:text-amber-400 font-mono text-sm">{demoOtpCode}</strong></span>
                         )}
                       </div>
 
@@ -1076,35 +1125,7 @@ export const Checkout: React.FC = () => {
                         <button
                           type="button"
                           disabled={isSendingSms}
-                          onClick={async () => {
-                            if (isSendingSms) return;
-                            setIsSendingSms(true);
-                            let smsRes: Awaited<ReturnType<typeof sendVerificationSms>>;
-                            try {
-                              smsRes = await sendVerificationSms(formData.phone);
-                            } catch {
-                              addToast(
-                                language === 'ru' ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.",
-                                'error'
-                              );
-                              return;
-                            } finally {
-                              setIsSendingSms(false);
-                            }
-                            setServerOtpCode(smsRes.code);
-                            setIsRealSmsDelivered(smsRes.isRealSmsSent);
-                            if (smsRes.isRealSmsSent) {
-                              addToast(
-                                language === 'ru' ? `На номер ${formData.phone} отправлено реальное SMS!` : `${formData.phone} raqamiga haqiqiy SMS yuborildi!`,
-                                'success'
-                              );
-                            } else {
-                              addToast(
-                                language === 'ru' ? `Новый SMS код: ${smsRes.code}` : `Yangi SMS kod: ${smsRes.code}`,
-                                'info'
-                              );
-                            }
-                          }}
+                          onClick={() => { void sendOtp(); }}
                           className="text-xs text-purple-600 dark:text-purple-400 hover:underline font-bold"
                         >
                           {isSendingSms 

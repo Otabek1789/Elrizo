@@ -8,7 +8,8 @@ import {
   tgHaptic,
   tgAlert,
   tgConfirm,
-  isInsideTelegram
+  isInsideTelegram,
+  getTelegramInitData,
 } from '../utils/telegramWebApp';
 import { calculateMonthlyPaymentQuick, formatPrice } from '../utils/calculator';
 import { sendOrderNotificationToTelegram } from '../utils/telegramBot';
@@ -359,7 +360,7 @@ export const TelegramMiniApp: React.FC = () => {
       };
 
       // 1. Add to store (persisted & synced with Supabase)
-      await addOrder(newOrder);
+      await addOrder(newOrder, { tgInitData: getTelegramInitData() });
 
       // 2. Send instant Telegram alert to admin
       // Buyurtma allaqachon saqlangan: bildirishnoma xatosi foydalanuvchini qayta yuborishga (dublikat) undamasin

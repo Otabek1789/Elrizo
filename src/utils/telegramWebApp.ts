@@ -79,6 +79,12 @@ export function isInsideTelegram(): boolean {
   );
 }
 
+/** Telegram imzolagan initData satri — server buyurtma egasini shu orqali tekshiradi */
+export function getTelegramInitData(): string {
+  if (typeof window === 'undefined') return '';
+  return window.Telegram?.WebApp?.initData || '';
+}
+
 export function getTelegramWebAppUser() {
   if (typeof window === 'undefined') return null;
   return window.Telegram?.WebApp?.initDataUnsafe?.user || null;
