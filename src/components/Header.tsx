@@ -32,10 +32,7 @@ import {
   ChevronDown,
   LogOut,
   Package,
-  Bell,
-  Clock,
-  CheckCheck,
-  Download
+  Clock
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { useStore } from '../store/useStore';
@@ -108,10 +105,6 @@ export const Header: React.FC = () => {
     addSearchHistory,
     removeSearchHistory,
     clearSearchHistory,
-    notifications,
-    markNotificationRead,
-    markAllNotificationsRead,
-    clearNotifications,
   } = useStore();
 
   const { t, language, setLanguage } = useTranslation();
@@ -121,47 +114,25 @@ export const Header: React.FC = () => {
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const catalogRef = useRef<HTMLDivElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const mobileSearchContainerRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
 
-  const unreadNotifCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
-  );
-
-  // PWA install prompt listener
-  useEffect(() => {
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredInstallPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-  }, []);
-
-  // Click outside to close user & notifications dropdown
+  // Click outside to close user dropdown
   useEffect(() => {
     const handleUserMenuClickOutside = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setIsUserMenuOpen(false);
-      }
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setIsNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleUserMenuClickOutside);
     return () => document.removeEventListener('mousedown', handleUserMenuClickOutside);
   }, []);
 
-  // Close user & notif dropdowns on navigation
+  // Close user dropdown on navigation
   useEffect(() => {
     setIsUserMenuOpen(false);
-    setIsNotifOpen(false);
   }, [location.pathname]);
 
   // Tashqi qidiruv so'zi o'zgarganda inputni sinxronlash
@@ -713,129 +684,6 @@ export const Header: React.FC = () => {
               </span>
             )}
           </Link>
-
-          {/* Notifications Bell (#6) */}
-          <div className="relative" ref={notifRef}>
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => setIsNotifOpen((prev) => !prev)}
-              className={`relative p-2 md:p-2.5 rounded-2xl transition-colors cursor-pointer ${
-                isNotifOpen
-                  ? 'bg-purple-100 text-uzum-primary'
-                  : 'text-gray-700 hover:bg-gray-100 hover:text-uzum-primary'
-              }`}
-              title={t('notificationsTitle')}
-              aria-label={t('notificationsTitle')}
-            >
-              <Bell className="w-4 h-4 md:w-5 md:h-5" />
-              {unreadNotifCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center shadow">
-                  {unreadNotifCount}
-                </span>
-              )}
-            </motion.button>
-
-            <AnimatePresence>
-              {isNotifOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                  transition={{ duration: 0.15 }}
-                  className="fixed inset-x-2 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-3xl bg-white border border-gray-200 shadow-2xl overflow-hidden z-50 text-left"
-                >
-                  <div className="px-4 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-uzum-primary" />
-                      <span className="text-xs font-black text-gray-900">{t('notificationsTitle')}</span>
-                      {unreadNotifCount > 0 && (
-                        <span className="text-[10px] font-bold bg-purple-100 text-uzum-primary px-1.5 py-0.5 rounded-full">
-                          {unreadNotifCount}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {unreadNotifCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllNotificationsRead}
-                          className="text-[10px] font-bold text-uzum-primary hover:underline flex items-center gap-1 cursor-pointer"
-                          title={t('notificationsMarkAllRead')}
-                        >
-                          <CheckCheck className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {notifications.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={clearNotifications}
-                          className="text-[10px] font-bold text-gray-400 hover:text-rose-500 cursor-pointer"
-                        >
-                          {t('notificationsClear')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
-                    {notifications.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-gray-400">
-                        {t('notificationsEmpty')}
-                      </div>
-                    ) : (
-                      notifications.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            markNotificationRead(n.id);
-                            setIsNotifOpen(false);
-                            if (n.link) navigate(n.link);
-                          }}
-                          className={`w-full text-left p-3.5 hover:bg-purple-50/60 transition-colors flex items-start gap-2.5 cursor-pointer ${
-                            !n.read ? 'bg-purple-50/30' : ''
-                          }`}
-                        >
-                          <span
-                            className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                              !n.read ? 'bg-uzum-primary' : 'bg-gray-200'
-                            }`}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-bold text-gray-900">
-                              {language === 'ru' ? n.titleRu : n.titleUz}
-                            </div>
-                            <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">
-                              {language === 'ru' ? n.bodyRu : n.bodyUz}
-                            </p>
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-
-                  {deferredInstallPrompt && (
-                    <div className="p-2.5 bg-purple-50 border-t border-purple-100">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          deferredInstallPrompt.prompt();
-                          await deferredInstallPrompt.userChoice;
-                          setDeferredInstallPrompt(null);
-                        }}
-                        className="w-full py-2 px-3 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t('installAppBtn')}</span>
-                      </button>
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
 
           {/* Product Comparison (Taqqoslash) */}
           <motion.button
