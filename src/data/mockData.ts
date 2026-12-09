@@ -208,7 +208,7 @@ export const PRODUCTS: Product[] = [
     rating: 4.7,
     reviewsCount: 145,
     images: [
-      '/products/prod-004.png',
+      '/products/prod-004.webp',
     ],
     categoryId: 'cat-smartphones',
     categoryName: 'Smartfonlar va gadjetlar',
@@ -553,7 +553,7 @@ export const PRODUCTS: Product[] = [
     rating: 4.8,
     reviewsCount: 110,
     images: [
-      '/products/prod-015.png',
+      '/products/prod-015.webp',
     ],
     categoryId: 'cat-computers',
     categoryName: 'Noutbuk va kompyuterlar',
@@ -619,7 +619,7 @@ export const PRODUCTS: Product[] = [
     rating: 4.95,
     reviewsCount: 189,
     images: [
-      '/products/prod-017.png',
+      '/products/prod-017.webp',
     ],
     categoryId: 'cat-beauty',
     categoryName: 'Goʻzallik va parvarish',
