@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   if (error < 0) {
     // Click tomonida to'lov amalga oshmadi: kutilayotgan tranzaksiyani bekor qilamiz
     try {
-      const pendingTx = await findTransactionByProviderId(click_trans_id);
+      const pendingTx = await findTransactionByProviderId(click_trans_id, 'click');
       if (pendingTx && pendingTx.status === 'pending') {
         await saveTransaction({ ...pendingTx, status: 'cancelled', state: -1, cancelledAt: Date.now() });
       }
@@ -120,7 +120,7 @@ export async function POST(req: Request) {
         return Response.json({ error: -4, error_note: 'Already paid' });
       }
 
-      const existingTx = await findTransactionByProviderId(click_trans_id);
+      const existingTx = await findTransactionByProviderId(click_trans_id, 'click');
       if (existingTx && existingTx.status === 'completed') {
         return Response.json({
           error: -4,
@@ -154,7 +154,7 @@ export async function POST(req: Request) {
 
     // 3. Action 1: Complete
     if (action === 1) {
-      let tx = await findTransactionByProviderId(click_trans_id);
+      let tx = await findTransactionByProviderId(click_trans_id, 'click');
 
       if (!tx) {
         // If Prepare wasn't cached in serverless instance, create it
@@ -185,7 +185,7 @@ export async function POST(req: Request) {
       }
 
       // Kutish vaqtida parallel so'rov tranzaksiyani yakunlagan bo'lishi mumkin
-      tx = (await findTransactionByProviderId(click_trans_id)) || tx;
+      tx = (await findTransactionByProviderId(click_trans_id, 'click')) || tx;
 
       if (tx.status === 'cancelled') {
         return Response.json({ error: -9, error_note: 'Transaction cancelled' });

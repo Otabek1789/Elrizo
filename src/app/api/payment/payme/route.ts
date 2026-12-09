@@ -5,6 +5,7 @@ import {
   findOrderByContract,
   findTransactionByContractNumber,
   findTransactionByProviderId,
+  listTransactionsByPeriod,
   saveTransaction,
   sendTelegramPaymentNotification,
   PaymentTransaction,
@@ -144,7 +145,7 @@ export async function POST(req: Request) {
         const amountInTiyin = Number(params?.amount) || 0;
         const amountInSom = Math.round(amountInTiyin / 100);
 
-        let tx = await findTransactionByProviderId(paymeTransId);
+        let tx = await findTransactionByProviderId(paymeTransId, 'payme');
 
         if (tx) {
           if (tx.state !== 1) {
@@ -194,7 +195,7 @@ export async function POST(req: Request) {
         }
 
         // Payme talabi: bitta buyurtma uchun bir vaqtda faqat bitta kutilayotgan tranzaksiya bo'lishi mumkin
-        const pendingForOrder = await findTransactionByContractNumber(orderId);
+        const pendingForOrder = await findTransactionByContractNumber(orderId, 'payme');
         if (
           pendingForOrder &&
           pendingForOrder.provider === 'payme' &&
@@ -212,6 +213,7 @@ export async function POST(req: Request) {
           orderId: orderId,
           contractNumber: orderId,
           amount: amountInSom,
+          amountTiyin: amountInTiyin,
           state: 1,
           status: 'pending',
           createdAt: now,
@@ -233,7 +235,7 @@ export async function POST(req: Request) {
       // 3. PerformTransaction: To'lovni yakunlash (state: 2) -> Mijoz kartasidan pul yechildi!
       case 'PerformTransaction': {
         const paymeTransId = params?.id;
-        const tx = await findTransactionByProviderId(paymeTransId);
+        const tx = await findTransactionByProviderId(paymeTransId, 'payme');
 
         if (!tx) {
           return paymeError(id, -31003, 'Tranzaksiya topilmadi');
@@ -295,7 +297,7 @@ export async function POST(req: Request) {
       case 'CancelTransaction': {
         const paymeTransId = params?.id;
         const reason = params?.reason;
-        const tx = await findTransactionByProviderId(paymeTransId);
+        const tx = await findTransactionByProviderId(paymeTransId, 'payme');
 
         if (!tx) {
           return paymeError(id, -31003, 'Tranzaksiya topilmadi');
@@ -329,7 +331,7 @@ export async function POST(req: Request) {
       // 5. CheckTransaction: Holatini tekshirish
       case 'CheckTransaction': {
         const paymeTransId = params?.id;
-        const tx = await findTransactionByProviderId(paymeTransId);
+        const tx = await findTransactionByProviderId(paymeTransId, 'payme');
 
         if (!tx) {
           return paymeError(id, -31003, 'Tranzaksiya topilmadi');
@@ -351,11 +353,28 @@ export async function POST(req: Request) {
 
       // 6. GetStatement
       case 'GetStatement': {
+        const from = Number(params?.from);
+        const to = Number(params?.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
+          return paymeError(id, -32600, "Vaqt oralig'i noto'g'ri");
+        }
+        const txs = await listTransactionsByPeriod('payme', from, to);
         return Response.json({
           jsonrpc: '2.0',
           id,
           result: {
-            transactions: [],
+            transactions: txs.map((tx) => ({
+              id: tx.providerTransId,
+              time: tx.createdAt,
+              amount: tx.amountTiyin ?? tx.amount * 100,
+              account: { order_id: tx.contractNumber },
+              create_time: tx.createdAt,
+              perform_time: tx.performedAt || 0,
+              cancel_time: tx.cancelledAt || 0,
+              transaction: tx.providerTransId,
+              state: tx.state,
+              reason: tx.reason ?? null,
+            })),
           },
         });
       }
