@@ -1,3 +1,4 @@
+import { INITIAL_PROMO_CODES } from '../data/promoCodes';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ActivePage, CartItem, Order, Product, PromoCode, User, Review, CashbackTransaction, InfoModalTopic, UserCard, DebtorRecord, ProductQuestion, AppNotification } from '../types';
@@ -242,45 +243,7 @@ const addMonthsClamped = (base: Date, monthsToAdd: number): Date => {
   return d;
 };
 
-export const INITIAL_PROMO_CODES: PromoCode[] = [
-  {
-    id: 'promo-welcome10',
-    code: 'WELCOME10',
-    discountType: 'percentage',
-    discountValue: 10,
-    description: "Yangi mijozlar uchun 10% chegirma",
-    isActive: true,
-    usageCount: 0,
-  },
-  {
-    id: 'promo-elrizo15',
-    code: 'ELRIZO15',
-    discountType: 'percentage',
-    discountValue: 15,
-    description: "ELRIZO maxsus aksiyasi — 15% chegirma",
-    isActive: true,
-    usageCount: 0,
-  },
-  {
-    id: 'promo-super500',
-    code: 'SUPER500',
-    discountType: 'fixed',
-    discountValue: 500000,
-    minOrderAmount: 3000000,
-    description: "3 000 000 so'mdan yuqori xaridga 500 000 so'm sovg'a",
-    isActive: true,
-    usageCount: 0,
-  },
-  {
-    id: 'promo-bahor20',
-    code: 'BAHOR20',
-    discountType: 'percentage',
-    discountValue: 20,
-    description: "Bahoriy katta chegirma 20%",
-    isActive: true,
-    usageCount: 0,
-  },
-];
+export { INITIAL_PROMO_CODES };
 
 export const INITIAL_DEBTORS: DebtorRecord[] = [
   {
@@ -866,6 +829,39 @@ export const useStore = create<StoreState>()(
       // Orders (Local Storage + Supabase sync)
       orders: [],
       addOrder: async (order: Order) => {
+        // Avval server: u summani qayta hisoblaydi va mos kelmasa buyurtmani rad etadi.
+        // Rad etilsa — mahalliy holat (keshbek, promokod, qoldiq) o'zgartirilmaydi va xato tashlanadi.
+        // Tarmoq/server xatosida esa avvalgidek buyurtma qurilmada saqlanadi.
+        const saveResult = await saveOrderToSupabase({
+          contractNumber: order.contractNumber,
+          customerName: order.customerName,
+          pinfl: order.pinfl || '',
+          phone: order.customerPhone,
+          city: 'Toshkent',
+          address: order.deliveryAddress,
+          totalPrice: order.totalPrice,
+          monthlyPayment: order.monthlyPayment,
+          paymentMode: order.paymentMode,
+          installmentMonths: order.installmentMonths,
+          items: order.items,
+          scoringScore: order.scoringScore,
+          status: order.status,
+          promoCode: order.appliedPromoCode,
+          discountAmount: order.discountAmount,
+          cashbackEarned: order.cashbackEarned,
+          cashbackSpent: order.cashbackSpent,
+        }).catch((e) => {
+          console.error('Supabase order sync error:', e);
+          return { success: false as const, error: 'network_error', status: 0, details: null };
+        });
+        if (!saveResult.success && (saveResult.status === 400 || saveResult.status === 409)) {
+          const err: any = new Error(saveResult.error || 'order_rejected');
+          err.orderRejected = true;
+          err.code = saveResult.error;
+          err.details = saveResult.details;
+          throw err;
+        }
+
         const promoCodeUsed = order.appliedPromoCode?.trim().toUpperCase();
         const isFirstOrder = get().orders.length === 0;
         const refCode = get().referredByCode;
@@ -1047,29 +1043,6 @@ export const useStore = create<StoreState>()(
           console.warn("Telegram bot trigger error:", tgErr);
         }
 
-        try {
-          await saveOrderToSupabase({
-            contractNumber: order.contractNumber,
-            customerName: order.customerName,
-            pinfl: order.pinfl || '',
-            phone: order.customerPhone,
-            city: 'Toshkent',
-            address: order.deliveryAddress,
-            totalPrice: order.totalPrice,
-            monthlyPayment: order.monthlyPayment,
-            paymentMode: order.paymentMode,
-            installmentMonths: order.installmentMonths,
-            items: order.items,
-            scoringScore: order.scoringScore,
-            status: order.status,
-            promoCode: order.appliedPromoCode,
-            discountAmount: order.discountAmount,
-            cashbackEarned: order.cashbackEarned,
-            cashbackSpent: order.cashbackSpent,
-          });
-        } catch (e) {
-          console.error("Supabase order sync error:", e);
-        }
       },
 
       updateOrderStatus: (orderId, newStatus) => {
@@ -1841,6 +1814,15 @@ export const useStore = create<StoreState>()(
                 if (fresh.colors) {
                   p.colors = fresh.colors;
                 }
+              }
+              // Narxlar ham katalogdan yangilanadi: server buyurtma summasini katalog narxi bo'yicha
+              // tekshiradi, eskirgan narx bilan berilgan buyurtma rad etilardi
+              if (fresh) {
+                p.price = fresh.price;
+                p.originalPrice = fresh.originalPrice;
+                p.discountPercentage = fresh.discountPercentage;
+                p.storageOptions = fresh.storageOptions;
+                p.hasZeroDown = fresh.hasZeroDown;
               }
               return p;
             });

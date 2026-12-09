@@ -253,7 +253,7 @@ export async function saveOrderToSupabase(orderPayload: {
   const res = await api('/api/orders', 'POST', orderPayload);
   if (!res.ok) {
     console.warn('Buyurtmani saqlashda xatolik:', res.error);
-    return { success: false, error: res.error };
+    return { success: false, error: res.error, status: res.status, details: res.data as any };
   }
   return { success: true, data: res.data };
 }

@@ -358,7 +358,7 @@ export const Checkout: React.FC = () => {
       setScoringProgressText(t('checkoutScoringStep3'));
     }, 2600));
 
-    scoringTimersRef.current.push(setTimeout(() => {
+    scoringTimersRef.current.push(setTimeout(async () => {
       scoringTimersRef.current = [];
       setIsScoringChecking(false);
       const contractNumber = `ELR-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -401,7 +401,10 @@ export const Checkout: React.FC = () => {
         })),
       };
 
-      submitOrder(newInstallmentOrder);
+      if (!(await submitOrder(newInstallmentOrder))) {
+        setScoringResult(null);
+        return;
+      }
       sendOrderConfirmedSms(formData.phone, contractNumber, finalTotal).catch(() => {});
 
       setCurrentStep(4);
@@ -409,12 +412,30 @@ export const Checkout: React.FC = () => {
     }, 3800));
   };
 
-  // Buyurtmani saqlash (async xatolik ushlanmagan promise bo'lib qolmasligi uchun)
-  const submitOrder = (order: Order) => {
-    Promise.resolve(addOrder(order)).catch((err) => {
+  // Buyurtmani saqlash. Server summani qayta hisoblaydi: mos kelmasa buyurtma rad etiladi va
+  // mijozga sababi ko'rsatiladi (false qaytadi). Tarmoq xatosida buyurtma qurilmada saqlanib qoladi.
+  const submitOrder = async (order: Order): Promise<boolean> => {
+    try {
+      await addOrder(order);
+    } catch (err: any) {
+      if (err?.orderRejected) {
+        isPlacingOrderRef.current = false;
+        const promoRejected = err.details?.promoRejected;
+        if (promoRejected) removePromoCode();
+        const ru = language === 'ru';
+        const message =
+          promoRejected === 'promo_already_used'
+            ? ru ? 'Этот промокод уже был использован с этим номером. Проверьте итоговую сумму и оформите заказ снова.' : "Bu promokod shu raqam bilan avval ishlatilgan. Yakuniy summani tekshirib, qayta buyurtma bering."
+            : promoRejected
+            ? ru ? 'Промокод недействителен и был удалён. Проверьте итоговую сумму и оформите заказ снова.' : "Promokod yaroqsiz, u olib tashlandi. Yakuniy summani tekshirib, qayta buyurtma bering."
+            : ru ? 'Цены обновились. Обновите страницу, проверьте корзину и оформите заказ снова.' : "Narxlar yangilangan. Sahifani yangilab, savatni tekshiring va qayta buyurtma bering.";
+        addToast(message, 'error');
+        return false;
+      }
       console.error('addOrder error:', err);
-    });
+    }
     setCompletedOrder(order);
+    return true;
   };
 
   // To'liq to'lov uchun majburiy maydonlarni tekshirish
@@ -434,7 +455,7 @@ export const Checkout: React.FC = () => {
   };
 
   // To'liq naqd to'lash buyurtmasi
-  const handleFullPaymentOrder = () => {
+  const handleFullPaymentOrder = async () => {
     if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
     isPlacingOrderRef.current = true;
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -459,7 +480,7 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    submitOrder(newFullOrder);
+    if (!(await submitOrder(newFullOrder))) return;
 
     addToast(t('checkoutOrderSuccessToast'), 'success');
     setCurrentStep(4);
@@ -467,7 +488,7 @@ export const Checkout: React.FC = () => {
   };
 
   // Click, Payme yoki Uzum Pay orqali haqiqiy to'lov
-  const handleOnlinePaymentCheckout = (provider: 'click' | 'payme' | 'uzumpay') => {
+  const handleOnlinePaymentCheckout = async (provider: 'click' | 'payme' | 'uzumpay') => {
     if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
     isPlacingOrderRef.current = true;
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -492,7 +513,7 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    submitOrder(newFullOrder);
+    if (!(await submitOrder(newFullOrder))) return;
 
     const paymentLink = generatePaymentLink(provider, {
       orderId: newFullOrder.id,

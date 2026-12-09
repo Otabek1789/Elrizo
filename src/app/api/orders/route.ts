@@ -6,6 +6,7 @@
 import { getSession, requireAdmin } from '@/lib/server/session';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import { getClientIp, isRateLimited, tooManyRequests } from '@/lib/server/rateLimit';
+import { priceOrder } from '@/lib/server/pricing';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +61,32 @@ export async function POST(req: Request) {
     ? (STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : 'pending'
     : CUSTOMER_INITIAL_STATUSES.includes(requestedStatus) ? requestedStatus : 'pending';
 
-  const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+  let items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+
+  // Mijoz buyurtmasi: summa, chegirma, keshbek va oylik to'lov serverda qayta hisoblanadi.
+  // Brauzer yuborgan "jami" server hisobiga mos kelmasa, buyurtma rad etiladi (narx soxtalashtirilgan
+  // yoki brauzerdagi narxlar eskirgan) — mijoz sahifani yangilab qayta urinadi.
+  let priced: Awaited<ReturnType<typeof priceOrder>> | null = null;
+  if (!isAdmin) {
+    priced = await priceOrder(body);
+    if ('error' in priced) {
+      return Response.json({ ok: false, ...priced }, { status: priced.error === 'price_mismatch' ? 409 : 400 });
+    }
+    const claimedTotal = money(body.totalPrice);
+    if (Math.abs(claimedTotal - priced.total) > 1) {
+      return Response.json(
+        {
+          ok: false,
+          error: 'total_mismatch',
+          expectedTotal: priced.total,
+          claimedTotal,
+          promoRejected: priced.promoRejected,
+        },
+        { status: 409 }
+      );
+    }
+    items = priced.items;
+  }
 
   const row = {
     contract_number: contractNumber,
@@ -82,6 +108,17 @@ export async function POST(req: Request) {
     cashback_spent: money(body.cashbackSpent),
     updated_at: new Date().toISOString(),
   };
+
+  if (priced) {
+    row.total_price = priced.total;
+    row.monthly_payment = priced.monthlyPayment;
+    row.installment_months = priced.installmentMonths;
+    row.promo_code = priced.promoCode;
+    row.discount_amount = priced.discountAmount;
+    row.cashback_spent = priced.cashbackSpent;
+    // Keshbek mukofoti brauzerda hisoblanadi; server uni summaning 10% i bilan cheklaydi
+    row.cashback_earned = Math.min(row.cashback_earned, Math.round(priced.total * 0.1));
+  }
 
   if (!isAdmin && (items.length === 0 || row.total_price <= 0)) {
     return Response.json({ ok: false, error: 'invalid_order' }, { status: 400 });

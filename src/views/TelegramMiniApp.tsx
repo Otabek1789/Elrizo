@@ -10,7 +10,7 @@ import {
   tgConfirm,
   isInsideTelegram
 } from '../utils/telegramWebApp';
-import { formatPrice } from '../utils/calculator';
+import { calculateMonthlyPaymentQuick, formatPrice } from '../utils/calculator';
 import { sendOrderNotificationToTelegram } from '../utils/telegramBot';
 import { createPaymeInvoiceUrl, createClickInvoiceUrl, openPaymentCheckout } from '../lib/paymentService';
 import {
@@ -321,7 +321,7 @@ export const TelegramMiniApp: React.FC = () => {
               title: directCheckoutProduct.title,
               price: directCheckoutProduct.price,
               quantity: 1,
-              monthlyPayment: Math.round(directCheckoutProduct.price / checkoutMonths)
+              monthlyPayment: calculateMonthlyPaymentQuick(directCheckoutProduct.price, checkoutMonths, directCheckoutProduct.hasZeroDown !== false)
             }
           ]
         : cart.map(item => ({
@@ -329,15 +329,16 @@ export const TelegramMiniApp: React.FC = () => {
             title: item.product.title,
             price: item.product.price,
             quantity: item.quantity,
-            monthlyPayment: Math.round(item.product.price / checkoutMonths)
+            monthlyPayment: calculateMonthlyPaymentQuick(item.product.price, checkoutMonths, item.product.hasZeroDown !== false)
           }));
 
       const orderTotal = isDirect
         ? directCheckoutProduct.price
         : cartTotal;
 
+      // Server bilan bir xil qoida: har bir tovar uchun 0-0-12 / ustama hisobga olinadi
       const monthlyPay = checkoutPaymentMode === 'installment'
-        ? Math.round(orderTotal / checkoutMonths)
+        ? orderItems.reduce((sum, i) => sum + i.monthlyPayment * i.quantity, 0)
         : 0;
 
       const contractId = `ELR-TG-${Date.now().toString().slice(-6)}`;
@@ -380,7 +381,11 @@ export const TelegramMiniApp: React.FC = () => {
       console.error("Order submission error:", err);
       tgHaptic('error');
       showTgAlert(
-        language === 'ru'
+        err?.orderRejected
+          ? language === 'ru'
+            ? 'Цены обновились. Закройте и снова откройте приложение, затем оформите заказ ещё раз.'
+            : "Narxlar yangilangan. Ilovani yopib qayta oching va buyurtmani qaytadan bering."
+          : language === 'ru'
           ? 'Произошла ошибка при отправке заказа. Пожалуйста, попробуйте ещё раз.'
           : "Buyurtma yuborishda xatolik yuz berdi. Iltimos qaytadan urinib ko'ring."
       );

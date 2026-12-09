@@ -33,7 +33,8 @@ import { ProductCard } from '../components/ProductCard';
 import { ImageLightbox } from '../components/ImageLightbox';
 import { useTranslation, getCategoryTitle } from '../utils/translations';
 import { sendProductToTelegram } from '../utils/telegramBot';
-import { DEFAULT_PRODUCT_COLORS, DEFAULT_STORAGE_OPTIONS } from '../data/mockReviews';
+import { DEFAULT_PRODUCT_COLORS } from '../data/mockReviews';
+import { getStorageOptions, isPhoneProduct as checkIsPhoneProduct } from '../utils/productVariants';
 
 const SPEC_KEY_MAP: Record<string, string> = {
   'Brend': 'Бренд',
@@ -130,26 +131,8 @@ export const ProductDetail: React.FC = () => {
 
   // Ushbu tovar smartfon/telefon ekanligini aniqlash (Faqat telefonlarda rang va xotira varianti bo'ladi)
   // Noutbuklar va boshqa tovarlar (Tefal, maishiy texnika va h.k.) uchun rang/xotira bloklari umuman chiqmaydi!
-  const isPhoneProduct = useMemo(() => {
-    if (product.colors && product.colors.length > 0) return true;
-    if (product.categoryId === 'cat-smartphones') {
-      const titleLower = (product.title || '').toLowerCase();
-      // Soat, naushnik, konsollarni chiqarib tashlaymiz
-      if (
-        titleLower.includes('watch') ||
-        titleLower.includes('soat') ||
-        titleLower.includes('airpods') ||
-        titleLower.includes('quloqchin') ||
-        titleLower.includes('naushnik') ||
-        titleLower.includes('playstation') ||
-        titleLower.includes('ps5')
-      ) {
-        return false;
-      }
-      return true;
-    }
-    return false;
-  }, [product]);
+  // Qoida src/utils/productVariants.ts da — server ham buyurtma narxini shu bo'yicha tekshiradi
+  const isPhoneProduct = useMemo(() => checkIsPhoneProduct(product), [product]);
 
   // Telefon brendiga mos keladigan haqiqiy ranglar
   const availableColors = useMemo(() => {
@@ -188,11 +171,7 @@ export const ProductDetail: React.FC = () => {
     ];
   }, [isPhoneProduct, product.colors, product.title, language]);
 
-  const availableStorage = useMemo(() => {
-    if (!isPhoneProduct) return [];
-    if (product.storageOptions && product.storageOptions.length > 0) return product.storageOptions;
-    return DEFAULT_STORAGE_OPTIONS;
-  }, [isPhoneProduct, product.storageOptions]);
+  const availableStorage = useMemo(() => getStorageOptions(product), [product]);
 
   const [selectedColor, setSelectedColor] = useState(availableColors[0] || null);
   const [selectedStorage, setSelectedStorage] = useState(availableStorage[0] || null);
