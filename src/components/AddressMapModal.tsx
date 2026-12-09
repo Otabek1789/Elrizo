@@ -60,12 +60,35 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
   const [isLocating, setIsLocating] = useState(false);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
-  const [mapError, setMapError] = useState<string | null>(null);
+  const [mapError, setMapError] = useState<boolean>(false);
 
   // Tanlangan manzil ma'lumotlari
   const [detectedAddress, setDetectedAddress] = useState<string>(initialAddress || '');
   const [detectedCity, setDetectedCity] = useState<string>(defaultCity || 'Toshkent');
   const [apartmentDetails, setApartmentDetails] = useState<string>('');
+
+  // Callback barqaror bo'lishi uchun (aks holda har shahar o'zgarishida xarita qayta yaratilib, markazga qaytib ketadi)
+  const detectedCityRef = useRef(detectedCity);
+  detectedCityRef.current = detectedCity;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  // Eskirgan (kechikib kelgan) geocoding javoblari yangi natijani bosib ketmasligi uchun
+  const geocodeRequestIdRef = useRef(0);
+
+  // Modal ochiq bo'lganda Escape bilan yopish va fon scrollini bloklash
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, onClose]);
 
   // 1. Leaflet kutubxonasini dinamik yuklash
   useEffect(() => {
@@ -102,7 +125,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
       } catch (err) {
         console.error('Leaflet loading error:', err);
         if (isMounted) {
-          setMapError('Xarita yuklanishida xatolik yuz berdi. Manzilni qidiruv orqali kiritishingiz mumkin.');
+          setMapError(true);
         }
       }
     };
@@ -116,9 +139,12 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
 
   // Reverse geocoding (koordinatani matnga aylantirish)
   const fetchAddressFromCoords = useCallback(async (lat: number, lng: number) => {
+    const requestId = ++geocodeRequestIdRef.current;
+    const isRu = languageRef.current === 'ru';
     setIsReverseGeocoding(true);
     try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=uz,ru,en`;
+      const acceptLang = isRu ? 'ru,uz,en' : 'uz,ru,en';
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=${acceptLang}`;
       const res = await fetch(url, {
         headers: {
           'Accept': 'application/json',
@@ -127,6 +153,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
 
       if (!res.ok) throw new Error('Geocoding response failed');
       const data = await res.json();
+      if (requestId !== geocodeRequestIdRef.current) return; // eskirgan javob
 
       if (data && data.address) {
         const addr = data.address;
@@ -137,7 +164,9 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
         const district = addr.suburb || addr.district || addr.borough || addr.city_district || '';
         // Ko'cha va uy
         const road = addr.road || addr.pedestrian || addr.street || '';
-        const houseNumber = addr.house_number ? `${addr.house_number}-uy` : '';
+        const houseNumber = addr.house_number
+          ? (isRu ? `д. ${addr.house_number}` : `${addr.house_number}-uy`)
+          : '';
 
         const parts: string[] = [];
         if (cityOrRegion) parts.push(cityOrRegion);
@@ -161,13 +190,18 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
         setDetectedAddress(simple);
       }
     } catch (err) {
+      if (requestId !== geocodeRequestIdRef.current) return;
       console.warn('Reverse geocoding error:', err);
       // Fallback koordinata matni
-      setDetectedAddress(`${detectedCity}, Koordinatalar: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+      setDetectedAddress(
+        `${detectedCityRef.current}, ${isRu ? 'Координаты' : 'Koordinatalar'}: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+      );
     } finally {
-      setIsReverseGeocoding(false);
+      if (requestId === geocodeRequestIdRef.current) {
+        setIsReverseGeocoding(false);
+      }
     }
-  }, [detectedCity]);
+  }, []);
 
   // 2. Xarita instansiyasini initsializatsiya qilish
   useEffect(() => {
@@ -213,11 +247,12 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
     fetchAddressFromCoords(initialCoords.lat, initialCoords.lng);
 
     // Modal ochilganda Leaflet o'lchamlarini to'g'rilash
-    setTimeout(() => {
+    const invalidateTimer = setTimeout(() => {
       map.invalidateSize();
     }, 250);
 
     return () => {
+      clearTimeout(invalidateTimer);
       if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
@@ -277,7 +312,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
     setIsSearching(true);
     try {
       const formattedQuery = encodeURIComponent(`${query}, Uzbekistan`);
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${formattedQuery}&countrycodes=uz&limit=1&accept-language=uz,ru`);
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${formattedQuery}&countrycodes=uz&limit=1&accept-language=${language === 'ru' ? 'ru,uz' : 'uz,ru'}`);
       if (!res.ok) throw new Error('Search failed');
       const results = await res.json();
 
@@ -300,6 +335,12 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
       }
     } catch (err) {
       console.error('Search error:', err);
+      addToast(
+        language === 'ru'
+          ? 'Ошибка поиска адреса. Проверьте интернет и попробуйте снова.'
+          : "Manzilni qidirishda xatolik. Internetni tekshirib, qayta urinib ko'ring.",
+        'error'
+      );
     } finally {
       setIsSearching(false);
     }
@@ -341,7 +382,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200" role="dialog" aria-modal="true">
       <div 
         className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -364,6 +405,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
             className="p-2 rounded-xl text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -433,7 +475,11 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
           {mapError ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
               <AlertCircle className="w-10 h-10 text-amber-500 mb-2" />
-              <p className="text-sm font-semibold text-gray-700 dark:text-slate-300 mb-4">{mapError}</p>
+              <p className="text-sm font-semibold text-gray-700 dark:text-slate-300 mb-4">
+                {language === 'ru'
+                  ? 'Не удалось загрузить карту. Вы можете ввести адрес через поиск.'
+                  : 'Xarita yuklanishida xatolik yuz berdi. Manzilni qidiruv orqali kiritishingiz mumkin.'}
+              </p>
             </div>
           ) : (
             <>

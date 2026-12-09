@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
+import { useStore } from '../store/useStore';
 
 interface ImageLightboxProps {
   images: string[];
@@ -17,13 +18,26 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   onClose,
   alt = 'Product preview',
 }) => {
+  const isRu = useStore((s) => s.language) === 'ru';
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
-    setCurrentIndex(initialIndex);
+    // Indeks rasmlar sonidan oshib ketmasligi uchun cheklanadi
+    const safeIndex = initialIndex >= 0 && initialIndex < images.length ? initialIndex : 0;
+    setCurrentIndex(safeIndex);
     setZoomed(false);
-  }, [initialIndex, isOpen]);
+  }, [initialIndex, isOpen, images.length]);
+
+  // Ochiq bo'lganda fon sahifa scrollini bloklash
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -66,7 +80,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             type="button"
             onClick={() => setZoomed((z) => !z)}
             className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-            aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+            aria-label={zoomed ? (isRu ? 'Уменьшить' : 'Kichraytirish') : (isRu ? 'Увеличить' : 'Kattalashtirish')}
           >
             {zoomed ? <ZoomOut className="w-5 h-5" /> : <ZoomIn className="w-5 h-5" />}
           </button>
@@ -74,7 +88,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 rounded-full bg-white/10 hover:bg-rose-500/80 text-white transition-colors cursor-pointer"
-            aria-label="Close"
+            aria-label={isRu ? 'Закрыть' : 'Yopish'}
           >
             <X className="w-5 h-5" />
           </button>
@@ -94,7 +108,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               setZoomed(false);
             }}
             className="absolute left-2 sm:left-4 z-10 p-2.5 rounded-full bg-white/15 hover:bg-white/30 text-white transition-colors cursor-pointer"
-            aria-label="Previous image"
+            aria-label={isRu ? 'Предыдущее фото' : 'Oldingi rasm'}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -121,7 +135,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               setZoomed(false);
             }}
             className="absolute right-2 sm:right-4 z-10 p-2.5 rounded-full bg-white/15 hover:bg-white/30 text-white transition-colors cursor-pointer"
-            aria-label="Next image"
+            aria-label={isRu ? 'Следующее фото' : 'Keyingi rasm'}
           >
             <ChevronRight className="w-6 h-6" />
           </button>

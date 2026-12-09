@@ -134,6 +134,13 @@ export const CatalogPage: React.FC = () => {
     } else {
       params.delete('category');
     }
+    // URL dagi eski qidiruv so'zi joriy qidiruvni qayta yozib yubormasligi uchun sinxronlash
+    params.delete('q');
+    if (searchQuery.trim()) {
+      params.set('search', searchQuery.trim());
+    } else {
+      params.delete('search');
+    }
     // replace: true orqali brauzer tarixiga ortiqcha oraliq qadam qo'shilmaydi
     setSearchParams(params, { replace: true });
     setCurrentPage(1);
@@ -211,8 +218,9 @@ export const CatalogPage: React.FC = () => {
     }
 
     // 4. Narx oralig'i
+    // Yuqori chegara maksimal (25 mln) bo'lsa — undan qimmat tovarlar ham ko'rsatiladi
     result = result.filter(
-      (p) => p.price >= priceRange[0] && p.price <= priceRange[1]
+      (p) => p.price >= priceRange[0] && (priceRange[1] >= 25000000 || p.price <= priceRange[1])
     );
 
     // 5. Brendlar
@@ -295,6 +303,13 @@ export const CatalogPage: React.FC = () => {
 
   // Pagination hisob-kitoblari
   const totalPages = Math.ceil(filteredAndSortedProducts.length / itemsPerPage);
+
+  // Filtrlar (qidiruv, toifa va h.k.) o'zgarib natijalar kamayganda bo'sh sahifada qolib ketmaslik
+  useEffect(() => {
+    if (currentPage > 1 && currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages));
+    }
+  }, [currentPage, totalPages]);
   const paginatedProducts = useMemo(() => {
     const startIdx = (currentPage - 1) * itemsPerPage;
     return filteredAndSortedProducts.slice(startIdx, startIdx + itemsPerPage);
@@ -373,7 +388,7 @@ export const CatalogPage: React.FC = () => {
             type="button"
             onClick={handleGoBack}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 transition-all shadow-xs cursor-pointer group shrink-0"
-            title="Ortga qaytish"
+            title={language === 'ru' ? 'Вернуться назад' : 'Ortga qaytish'}
           >
             <ChevronLeft className="w-4 h-4 text-gray-500 group-hover:text-black dark:text-gray-400 dark:group-hover:text-white group-hover:-translate-x-0.5 transition-transform" />
             <span>{language === 'ru' ? 'Назад' : 'Ortga'}</span>
@@ -415,7 +430,7 @@ export const CatalogPage: React.FC = () => {
           </div>
 
           {/* Mobil uchun Filtr ochish tugmasi */}
-          <div className="flex items-center gap-2 sm:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
             <button
               onClick={() => setIsMobileFilterOpen(true)}
               className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-uzum-primary text-white font-bold text-xs shadow-md shadow-purple-500/20 active:scale-95 transition-all"
@@ -1293,7 +1308,7 @@ export const CatalogPage: React.FC = () => {
                         alt={p.title} 
                         className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300" 
                       />
-                      {p.discountPercentage && p.discountPercentage > 0 && (
+                      {(p.discountPercentage || 0) > 0 && (
                         <span className="absolute top-2 left-2 bg-rose-500 text-white font-black text-[10px] px-2 py-0.5 rounded-lg shadow-xs">
                           -{p.discountPercentage}%
                         </span>
@@ -1400,7 +1415,7 @@ export const CatalogPage: React.FC = () => {
                               ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-500 border-rose-200 dark:border-rose-800/40' 
                               : 'bg-gray-50 hover:bg-gray-100 dark:bg-slate-700/60 text-gray-500 dark:text-slate-300 border-gray-200 dark:border-slate-700'
                           }`}
-                          title="Sevimli"
+                          title={t('addToFavoritesTitle')}
                         >
                           <Heart className={`w-4 h-4 ${fav ? 'fill-rose-500' : ''}`} />
                         </button>

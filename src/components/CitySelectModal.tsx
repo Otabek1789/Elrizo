@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Search, Check, X, Building2, Compass } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -17,6 +17,7 @@ export const CitySelectModal: React.FC = () => {
   };
 
   const getCityShortName = (city: CityOption) => {
+    if (language === 'ru') return city.nameRu.replace(/^г.s*/, '');
     return city.shortUz;
   };
 
@@ -34,6 +35,19 @@ export const CitySelectModal: React.FC = () => {
   const popularRegions = useMemo(() => {
     return UZBEKISTAN_REGIONS.filter(c => c.popular);
   }, []);
+
+  // Escape tugmasi bilan yopish va yopilganda qidiruvni tozalash
+  useEffect(() => {
+    if (!isCityModalOpen) {
+      setSearchQuery('');
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCityModal();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isCityModalOpen, closeCityModal]);
 
   if (!isCityModalOpen) return null;
 
@@ -82,6 +96,7 @@ export const CitySelectModal: React.FC = () => {
               onClick={closeCityModal}
               className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors"
               title={t('backLinkBtn')}
+              aria-label={t('backLinkBtn')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -101,7 +116,9 @@ export const CitySelectModal: React.FC = () => {
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
+                  aria-label={t('clearAll')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-white"
                 >
                   <X className="w-4 h-4" />
@@ -129,7 +146,7 @@ export const CitySelectModal: React.FC = () => {
                             : 'bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 border border-gray-200/80 dark:border-slate-700 hover:border-purple-300 dark:hover:border-purple-700'
                         }`}
                       >
-                        <span>{city.shortUz}</span>
+                        <span>{getCityShortName(city)}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
                       </button>
                     );
@@ -147,7 +164,7 @@ export const CitySelectModal: React.FC = () => {
 
             {filteredRegions.length === 0 ? (
               <div className="py-8 text-center text-gray-400 dark:text-slate-500 text-xs sm:text-sm">
-                Shahar yoki viloyat topilmadi
+                {language === 'ru' ? 'Город или область не найдены' : 'Shahar yoki viloyat topilmadi'}
               </div>
             ) : (
               filteredRegions.map((city) => {
@@ -177,7 +194,7 @@ export const CitySelectModal: React.FC = () => {
                           {getCityDisplayName(city)}
                         </div>
                         <div className="text-[10px] text-gray-400 dark:text-slate-500">
-                          1 kunda bepul yetkazib berish
+                          {language === 'ru' ? 'Бесплатная доставка за 1 день' : '1 kunda bepul yetkazib berish'}
                         </div>
                       </div>
                     </div>

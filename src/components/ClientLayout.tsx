@@ -153,6 +153,14 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
     }
   }, []);
 
+  // <html lang> atributini tanlangan til bilan sinxron ushlab turish (SEO, ekran o'quvchilar, formatPrice)
+  const language = useStore((s) => s.language);
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language === 'ru' ? 'ru' : 'uz';
+    }
+  }, [language]);
+
   // Har safar sahifa o'zgarganda yuqoriga aylantirish
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -241,7 +249,9 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
                   <span className="font-medium">{t.message}</span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => removeToast(t.id)}
+                  aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                   className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />

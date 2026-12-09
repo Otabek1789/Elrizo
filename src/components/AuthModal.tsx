@@ -41,15 +41,46 @@ export const AuthModal: React.FC = () => {
     }
   }, [isAuthOpen, user, closeAuth, navigate]);
 
+  // Escape tugmasi bilan yopish
+  useEffect(() => {
+    if (!isAuthOpen || !user) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAuth();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isAuthOpen, user, closeAuth]);
+
   if (!isAuthOpen || !user) return null;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email || !password || isLoading) return;
 
     setIsLoading(true);
-    await loginWithEmail(email, password);
-    setIsLoading(false);
+    try {
+      await loginWithEmail(email, password);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Avval modalni yopamiz: aks holda user=null bo'lgach yuqoridagi effekt /login sahifasiga yo'naltirib yuborardi
+  const handleLogout = () => {
+    closeAuth();
+    logoutUser();
+  };
+
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case 'pending': return language === 'ru' ? 'В ожидании' : 'Kutilmoqda';
+      case 'scoring_approved': return t('authStatusApproved');
+      case 'processing': return language === 'ru' ? 'В обработке' : 'Jarayonda';
+      case 'delivered': return language === 'ru' ? 'Доставлен' : 'Yetkazildi';
+      case 'paid': return language === 'ru' ? 'Оплачен' : "To'langan";
+      case 'cancelled': return language === 'ru' ? 'Отменён' : 'Bekor qilingan';
+      default: return status;
+    }
   };
 
   const handleGoToAdmin = () => {
@@ -58,8 +89,16 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-800 text-gray-900 dark:text-gray-100 overflow-hidden transition-colors">
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+      onClick={closeAuth}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-800 text-gray-900 dark:text-gray-100 overflow-hidden transition-colors"
+      >
         {/* Header */}
         <div className="p-5 border-b border-gray-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -74,7 +113,9 @@ export const AuthModal: React.FC = () => {
             )}
           </div>
           <button
+            type="button"
             onClick={closeAuth}
+            aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
             className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors"
           >
             <X className="w-5 h-5" />
@@ -181,7 +222,7 @@ export const AuthModal: React.FC = () => {
                             {ord.paymentMode === 'installment' ? t('perMonth') : ''}
                           </span>
                           <span className="text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded font-bold border border-emerald-200 dark:border-emerald-800/40">
-                            {ord.status === 'scoring_approved' ? t('authStatusApproved') : ord.status}
+                            {getStatusLabel(ord.status)}
                           </span>
                         </div>
                       </div>
@@ -191,7 +232,7 @@ export const AuthModal: React.FC = () => {
               )}
 
               <button
-                onClick={logoutUser}
+                onClick={handleLogout}
                 className="w-full py-2.5 border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 <LogOut className="w-4 h-4" />

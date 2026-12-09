@@ -241,20 +241,40 @@ export const ProductDetail: React.FC = () => {
     .filter((p): p is NonNullable<typeof p> => Boolean(p))
     .slice(0, 4);
 
+  // Tanlangan rang/xotira bilan sozlangan mahsulot (savat, Telegram va kalkulyator uchun yagona manba)
+  const configuredItemTitle = isPhoneProduct && selectedStorage && selectedColor
+    ? `${product.title} (${selectedStorage.size}, ${selectedColor.name})`
+    : product.title;
+  const configuredProduct = {
+    ...product,
+    price: effectivePrice,
+    originalPrice: effectiveOriginalPrice,
+    title: configuredItemTitle,
+  };
+
+  // Omborda mavjud sonidan ko'p qo'shib bo'lmaydi (savatdagi miqdor ham hisobga olinadi)
+  const hasStockLimit = typeof product.stockCount === 'number';
+  const exceedsStock = () => {
+    if (!hasStockLimit) return false;
+    const inCartQty = useStore.getState().cart.find((item) => item.product.id === product.id)?.quantity || 0;
+    if (inCartQty + quantity > product.stockCount) {
+      addToast(
+        language === 'ru'
+          ? `На складе доступно только ${product.stockCount} шт.`
+          : `Omborda faqat ${product.stockCount} dona mavjud`,
+        'warning'
+      );
+      return true;
+    }
+    return false;
+  };
+
   const handleAddToCart = () => {
     if (!user) {
       openLoginRequiredModal();
       return;
     }
-    const itemTitle = isPhoneProduct && selectedStorage && selectedColor
-      ? `${product.title} (${selectedStorage.size}, ${selectedColor.name})`
-      : product.title;
-    const configuredProduct = {
-      ...product,
-      price: effectivePrice,
-      originalPrice: effectiveOriginalPrice,
-      title: itemTitle,
-    };
+    if (exceedsStock()) return;
     addToCart(configuredProduct, 12, 'full', quantity);
   };
 
@@ -263,16 +283,14 @@ export const ProductDetail: React.FC = () => {
       openLoginRequiredModal();
       return;
     }
-    const itemTitle = isPhoneProduct && selectedStorage && selectedColor
-      ? `${product.title} (${selectedStorage.size}, ${selectedColor.name})`
-      : product.title;
-    const configuredProduct = {
-      ...product,
-      price: effectivePrice,
-      originalPrice: effectiveOriginalPrice,
-      title: itemTitle,
-    };
-    addToCart(configuredProduct, 12, 'installment');
+    if (exceedsStock()) {
+      // Tovar savatda allaqachon bor bo'lsa — mavjud miqdor bilan rasmiylashtirishga o'tamiz
+      if (useStore.getState().cart.some((item) => item.product.id === product.id)) navigate('/checkout');
+      return;
+    }
+    addToCart(configuredProduct, 12, 'installment', quantity);
+    // Omborda yo'q bo'lsa addToCart savatga qo'shmaydi — checkoutga o'tmaymiz
+    if (!useStore.getState().cart.some((item) => item.product.id === product.id)) return;
     navigate('/checkout');
   };
 
@@ -294,38 +312,46 @@ export const ProductDetail: React.FC = () => {
     }
   };
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
-    addToast(t('linkCopied'), 'info');
+  const handleShare = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(window.location.href);
+      addToast(t('linkCopied'), 'info');
+    } catch {
+      addToast(
+        language === 'ru' ? 'Не удалось скопировать ссылку' : "Havolani nusxalab bo'lmadi",
+        'error'
+      );
+    }
   };
 
   const [isSendingToTelegram, setIsSendingToTelegram] = useState(false);
 
   const handleSendToTelegram = async () => {
+    if (isSendingToTelegram) return;
     setIsSendingToTelegram(true);
-    const itemTitle = isPhoneProduct && selectedStorage && selectedColor
-      ? `${product.title} (${selectedStorage.size}, ${selectedColor.name})`
-      : product.title;
-    const configuredProduct = {
-      ...product,
-      price: effectivePrice,
-      originalPrice: effectiveOriginalPrice,
-      title: itemTitle,
-    };
-    const res = await sendProductToTelegram(configuredProduct, {
-      color: isPhoneProduct && selectedColor ? selectedColor.name : undefined,
-      storage: isPhoneProduct && selectedStorage ? selectedStorage.size : undefined,
-      price: effectivePrice,
-      monthlyPayment: monthlyPayment,
-      user: user,
-      quantity: quantity,
-    });
-    setIsSendingToTelegram(false);
+    try {
+      const res = await sendProductToTelegram(configuredProduct, {
+        color: isPhoneProduct && selectedColor ? selectedColor.name : undefined,
+        storage: isPhoneProduct && selectedStorage ? selectedStorage.size : undefined,
+        price: effectivePrice,
+        monthlyPayment: monthlyPayment,
+        user: user,
+        quantity: quantity,
+      });
 
-    if (res.success) {
-      addToast(`«${product.title}» ${t('telegramProductSent')}`, 'success');
-    } else {
-      addToast(res.message, 'error');
+      if (res.success) {
+        addToast(`«${product.title}» ${t('telegramProductSent')}`, 'success');
+      } else {
+        addToast(res.message, 'error');
+      }
+    } catch {
+      addToast(
+        language === 'ru' ? 'Ошибка отправки в Telegram. Попробуйте ещё раз.' : "Telegramga yuborishda xatolik. Qayta urinib ko'ring.",
+        'error'
+      );
+    } finally {
+      setIsSendingToTelegram(false);
     }
   };
 
@@ -437,7 +463,7 @@ export const ProductDetail: React.FC = () => {
                   0-0-12 {t('zeroDownBadge')}
                 </span>
               )}
-              {product.discountPercentage && (
+              {(product.discountPercentage || 0) > 0 && (
                 <span className="inline-flex items-center justify-center bg-rose-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg shadow-sm w-fit">
                   -{product.discountPercentage}%
                 </span>
@@ -632,7 +658,7 @@ export const ProductDetail: React.FC = () => {
                   {formatPrice(effectiveOriginalPrice, true, language)}
                 </span>
               )}
-              {product.discountPercentage && effectiveOriginalPrice && (
+              {(product.discountPercentage || 0) > 0 && effectiveOriginalPrice && (
                 <span className="bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-bold px-2 py-0.5 rounded-md">
                   {t('yourSaving')} {formatPrice(effectiveOriginalPrice - effectivePrice, true, language)}
                 </span>
@@ -653,7 +679,7 @@ export const ProductDetail: React.FC = () => {
                   {quantity}
                 </span>
                 <button
-                  onClick={() => setQuantity(Math.min(product.stockCount, quantity + 1))}
+                  onClick={() => setQuantity(hasStockLimit ? Math.max(1, Math.min(product.stockCount, quantity + 1)) : quantity + 1)}
                   className="px-3 py-1.5 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-800 font-bold transition-colors"
                 >
                   +
@@ -750,7 +776,7 @@ export const ProductDetail: React.FC = () => {
         <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
           <span>{t('installmentScheduleTitle')}</span>
         </h2>
-        <InstallmentCalculator product={{ ...product, price: effectivePrice }} />
+        <InstallmentCalculator product={configuredProduct} />
       </div>
 
       {/* Product Details Tabs (Specs, Description, Real Customer Reviews) */}
@@ -977,7 +1003,7 @@ export const ProductDetail: React.FC = () => {
                         type="button"
                         onClick={() => setNewReviewImages(prev => prev.filter((_, idx) => idx !== i))}
                         className="absolute top-0 right-0 bg-black/60 text-white p-0.5 rounded-bl-md hover:bg-rose-600 cursor-pointer"
-                        aria-label="Remove image"
+                        aria-label={language === 'ru' ? 'Удалить фото' : "Rasmni o'chirish"}
                       >
                         <X className="w-2.5 h-2.5" />
                       </button>
@@ -1046,7 +1072,7 @@ export const ProductDetail: React.FC = () => {
                                 ))}
                               </div>
                               <span className="text-[11px] text-slate-400 font-mono">
-                                {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : t('productRecentTime')}
+                                {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString(language === 'ru' ? 'ru-RU' : 'uz-UZ') : t('productRecentTime')}
                               </span>
                             </div>
                           </div>
@@ -1166,7 +1192,7 @@ export const ProductDetail: React.FC = () => {
                         <p className="text-sm font-semibold text-slate-800 mt-1">{q.question}</p>
                       </div>
                       <span className="text-[11px] text-slate-400 font-mono shrink-0">
-                        {new Date(q.createdAt).toLocaleDateString()}
+                        {new Date(q.createdAt).toLocaleDateString(language === 'ru' ? 'ru-RU' : 'uz-UZ')}
                       </span>
                     </div>
 

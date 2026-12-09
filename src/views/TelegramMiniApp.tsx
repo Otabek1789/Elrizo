@@ -6,8 +6,11 @@ import {
   initTelegramWebApp,
   getTelegramWebAppUser,
   tgHaptic,
+  tgAlert,
+  tgConfirm,
   isInsideTelegram
 } from '../utils/telegramWebApp';
+import { formatPrice } from '../utils/calculator';
 import { sendOrderNotificationToTelegram } from '../utils/telegramBot';
 import { createPaymeInvoiceUrl, createClickInvoiceUrl, openPaymentCheckout } from '../lib/paymentService';
 import {
@@ -64,6 +67,24 @@ const REGIONS = [
   "Qoraqalpog'iston Respublikasi"
 ];
 
+// Ko'rsatish uchun ruscha nomlar (buyurtmaga qiymat sifatida o'zbekcha nom saqlanadi)
+const REGIONS_RU: Record<string, string> = {
+  "Toshkent shahri": 'г. Ташкент',
+  "Toshkent viloyati": 'Ташкентская область',
+  "Samarqand viloyati": 'Самаркандская область',
+  "Farg'ona viloyati": 'Ферганская область',
+  "Andijon viloyati": 'Андижанская область',
+  "Namangan viloyati": 'Наманганская область',
+  "Buxoro viloyati": 'Бухарская область',
+  "Xorazm viloyati": 'Хорезмская область',
+  "Qashqadaryo viloyati": 'Кашкадарьинская область',
+  "Surxondaryo viloyati": 'Сурхандарьинская область',
+  "Jizzax viloyati": 'Джизакская область',
+  "Sirdaryo viloyati": 'Сырдарьинская область',
+  "Navoiy viloyati": 'Навоийская область',
+  "Qoraqalpog'iston Respublikasi": 'Республика Каракалпакстан',
+};
+
 const CATEGORY_CHIPS = [
   { id: 'all', label: 'Barchasi', labelRu: 'Все', icon: Grid },
   { id: 'zero_nasiya', label: '0-0-12 Nasiya', labelRu: '0-0-12 Рассрочка', icon: Percent },
@@ -93,12 +114,13 @@ export const TelegramMiniApp: React.FC = () => {
   const { t } = useTranslation();
 
   const showTgAlert = (msg: string) => {
-    if (typeof window !== 'undefined' && (window as any).Telegram?.WebApp?.showAlert) {
-      (window as any).Telegram.WebApp.showAlert(msg);
-    } else {
+    // Telegram tashqarisida yoki eski klientda showAlert xato tashlaydi — toast bilan almashtiramiz
+    if (!tgAlert(msg)) {
       addToast(msg, 'warning');
     }
   };
+  const perMonth = language === 'ru' ? '/мес' : '/oy';
+  const monthsShort = language === 'ru' ? 'мес' : 'oy';
 
   // Telegram User & Context
   const [tgUser, setTgUser] = useState<any>(null);
@@ -275,10 +297,17 @@ export const TelegramMiniApp: React.FC = () => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (!checkoutPhone.trim() || checkoutPhone.trim().length < 9) {
-      showTgAlert("Iltimos, to'liq telefon raqamingizni kiriting!");
+    // Telefon: +998 XX XXX XX XX (12 raqam, 998 bilan boshlanadi)
+    const phoneDigits = checkoutPhone.replace(/\D/g, '');
+    if (!/^998\d{9}$/.test(phoneDigits)) {
+      showTgAlert(
+        language === 'ru'
+          ? 'Пожалуйста, введите полный номер телефона в формате +998 XX XXX XX XX'
+          : "Iltimos, to'liq telefon raqamingizni +998 XX XXX XX XX formatida kiriting!"
+      );
       return;
     }
+    const normalizedPhone = `+998 ${phoneDigits.slice(3, 5)} ${phoneDigits.slice(5, 8)} ${phoneDigits.slice(8, 10)} ${phoneDigits.slice(10, 12)}`;
 
     setIsSubmitting(true);
     tgHaptic('medium');
@@ -300,7 +329,7 @@ export const TelegramMiniApp: React.FC = () => {
             title: item.product.title,
             price: item.product.price,
             quantity: item.quantity,
-            monthlyPayment: Math.round(item.product.price / 12)
+            monthlyPayment: Math.round(item.product.price / checkoutMonths)
           }));
 
       const orderTotal = isDirect
@@ -317,7 +346,7 @@ export const TelegramMiniApp: React.FC = () => {
         id: `ord-${Date.now()}`,
         contractNumber: contractId,
         customerName: checkoutName.trim() || (tgUser?.first_name ? `${tgUser.first_name}` : 'Mijoz'),
-        customerPhone: checkoutPhone.trim(),
+        customerPhone: normalizedPhone,
         totalPrice: orderTotal,
         paymentMode: checkoutPaymentMode,
         installmentMonths: checkoutMonths,
@@ -332,7 +361,12 @@ export const TelegramMiniApp: React.FC = () => {
       await addOrder(newOrder);
 
       // 2. Send instant Telegram alert to admin
-      await sendOrderNotificationToTelegram(newOrder);
+      // Buyurtma allaqachon saqlangan: bildirishnoma xatosi foydalanuvchini qayta yuborishga (dublikat) undamasin
+      try {
+        await sendOrderNotificationToTelegram(newOrder);
+      } catch (notifyErr) {
+        console.warn('Order notification error:', notifyErr);
+      }
 
       // 3. Clear cart if cart checkout
       if (!isDirect) {
@@ -345,7 +379,11 @@ export const TelegramMiniApp: React.FC = () => {
     } catch (err: any) {
       console.error("Order submission error:", err);
       tgHaptic('error');
-      showTgAlert("Buyurtma yuborishda xatolik yuz berdi. Iltimos qaytadan urinib ko'ring.");
+      showTgAlert(
+        language === 'ru'
+          ? 'Произошла ошибка при отправке заказа. Пожалуйста, попробуйте ещё раз.'
+          : "Buyurtma yuborishda xatolik yuz berdi. Iltimos qaytadan urinib ko'ring."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -381,7 +419,8 @@ export const TelegramMiniApp: React.FC = () => {
                 setLanguage(language === 'uz' ? 'ru' : 'uz');
               }}
               className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold flex items-center gap-1 transition-all"
-              title="Tilni o'zgartirish"
+              title={language === 'ru' ? 'Сменить язык' : "Tilni o'zgartirish"}
+              aria-label={language === 'ru' ? 'Сменить язык' : "Tilni o'zgartirish"}
             >
               <Globe className="w-3.5 h-3.5" />
               <span>{language.toUpperCase()}</span>
@@ -406,6 +445,7 @@ export const TelegramMiniApp: React.FC = () => {
                 setSearchQuery('');
               }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-purple-200 hover:text-white"
+              aria-label={language === 'ru' ? 'Очистить поиск' : 'Qidiruvni tozalash'}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -928,9 +968,10 @@ export const TelegramMiniApp: React.FC = () => {
             </h3>
             {cart.length > 0 && (
               <button
-                onClick={() => {
+                onClick={async () => {
                   tgHaptic('light');
-                  if (confirm(language === "ru" ? "Очистить корзину?" : "Savatni tozalashni xohlaysizmi?")) {
+                  // window.confirm Telegram WebView ichida (ayniqsa iOS) bloklanishi mumkin — native popup ishlatamiz
+                  if (await tgConfirm(language === "ru" ? "Очистить корзину?" : "Savatni tozalashni xohlaysizmi?")) {
                     clearCart();
                   }
                 }}
@@ -979,16 +1020,17 @@ export const TelegramMiniApp: React.FC = () => {
                         {item.product.title}
                       </h4>
                       <div className="text-xs font-bold text-[#640199] dark:text-purple-300">
-                        {item.product.price.toLocaleString('uz-UZ')} so'm
+                        {formatPrice(item.product.price, true, language)}
                       </div>
                       <div className="text-[10px] text-gray-400">
-                        ⚡ {Math.round(item.product.price / 12).toLocaleString('uz-UZ')} so'm/oy (12 oy)
+                        ⚡ {formatPrice(Math.round(item.product.price / 12), true, language)}{perMonth} (12 {monthsShort})
                       </div>
                     </div>
                     {/* Stepper */}
                     <div className="flex items-center gap-1.5 bg-gray-50 dark:bg-slate-750/80 p-1 rounded-xl shrink-0">
                       <button
                         onClick={(e) => handleDecrement(e, item.product.id)}
+                        aria-label={language === 'ru' ? 'Уменьшить' : 'Kamaytirish'}
                         className="w-6 h-6 rounded-lg bg-white dark:bg-slate-700 flex items-center justify-center text-gray-700 dark:text-gray-200 shadow-sm"
                       >
                         <Minus className="w-3 h-3" />
@@ -996,6 +1038,7 @@ export const TelegramMiniApp: React.FC = () => {
                       <span className="font-bold text-xs w-4 text-center">{item.quantity}</span>
                       <button
                         onClick={(e) => handleIncrement(e, item.product.id)}
+                        aria-label={language === 'ru' ? 'Увеличить' : "Ko'paytirish"}
                         className="w-6 h-6 rounded-lg bg-[#640199] text-white flex items-center justify-center shadow-sm"
                       >
                         <Plus className="w-3 h-3" />
@@ -1010,7 +1053,7 @@ export const TelegramMiniApp: React.FC = () => {
                 <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
                   <span>{language === "ru" ? "Итого товаров:" : "Mahsulotlar jami:"}</span>
                   <span className="font-semibold text-gray-900 dark:text-white">
-                    {cartTotal.toLocaleString('uz-UZ')} so'm
+                    {formatPrice(cartTotal, true, language)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
@@ -1020,13 +1063,13 @@ export const TelegramMiniApp: React.FC = () => {
                 <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
                   <span>{language === "ru" ? "В рассрочку (на 12 мес):" : "Nasiyaga (12 oy bo'yicha):"}</span>
                   <span className="font-bold text-[#640199] dark:text-purple-300">
-                    ⚡ {cartMonthly.toLocaleString('uz-UZ')} so'm/oy
+                    ⚡ {formatPrice(cartMonthly, true, language)}{perMonth}
                   </span>
                 </div>
                 <div className="border-t border-gray-100 dark:border-slate-700 pt-2 flex items-center justify-between font-extrabold text-sm">
                   <span>{language === "ru" ? "К оплате:" : "Jami to'lov:"}</span>
                   <span className="text-gray-950 dark:text-white">
-                    {cartTotal.toLocaleString('uz-UZ')} so'm
+                    {formatPrice(cartTotal, true, language)}
                   </span>
                 </div>
               </div>
@@ -1102,17 +1145,22 @@ export const TelegramMiniApp: React.FC = () => {
                       }`}>
                         {ord.status === 'delivered'
                           ? (language === 'ru' ? 'Доставлен' : 'Yetkazildi')
+                          : ord.status === 'paid'
+                          ? (language === 'ru' ? 'Оплачен' : "To'langan")
+                          : ord.status === 'cancelled'
+                          ? (language === 'ru' ? 'Отменён' : 'Bekor qilingan')
                           : ord.status === 'scoring_approved' || ord.status === 'processing'
                           ? (language === 'ru' ? 'Подтвержден' : 'Tasdiqlangan')
                           : (language === 'ru' ? 'Ожидается' : 'Kutilmoqda')}
                       </span>
                     </div>
                     <div className="text-gray-500 text-[11px]">
-                      {ord.items?.length || 1} {language === 'ru' ? 'товаров' : 'ta tovar'} • {ord.totalPrice.toLocaleString('uz-UZ')} {language === 'ru' ? 'сум' : "so'm"}
+                      {ord.items?.length || 1} {language === 'ru' ? 'шт.' : 'ta tovar'} • {formatPrice(ord.totalPrice, true, language)}
                     </div>
-                    {ord.monthlyPayment && (
+                    {/* `0 && ...` JSX'da "0" chiqarib qo'yardi (to'liq to'lovda monthlyPayment = 0) */}
+                    {ord.paymentMode !== 'full' && !!ord.monthlyPayment && ord.monthlyPayment > 0 && (
                       <div className="text-[10px] font-medium text-purple-600 dark:text-purple-400">
-                        {language === 'ru' ? 'Ежемесячный платеж:' : "Oylik to'lov:"} {ord.monthlyPayment.toLocaleString('uz-UZ')} {language === 'ru' ? 'сум/мес' : "so'm / oy"} ({ord.installmentMonths || 12} {language === 'ru' ? 'мес' : 'oy'})
+                        {language === 'ru' ? 'Ежемесячный платеж:' : "Oylik to'lov:"} {formatPrice(ord.monthlyPayment, true, language)}{perMonth} ({ord.installmentMonths || 12} {monthsShort})
                       </div>
                     )}
                   </div>
@@ -1170,6 +1218,7 @@ export const TelegramMiniApp: React.FC = () => {
                   tgHaptic('light');
                   setIsDetailOpen(false);
                 }}
+                aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 className="p-1 rounded-full text-gray-400 hover:text-gray-900 dark:hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -1197,11 +1246,11 @@ export const TelegramMiniApp: React.FC = () => {
                 </h3>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-base font-black text-gray-950 dark:text-white">
-                    {selectedProduct.price.toLocaleString('uz-UZ')} so'm
+                    {formatPrice(selectedProduct.price, true, language)}
                   </span>
                   {selectedProduct.originalPrice && selectedProduct.originalPrice > selectedProduct.price && (
                     <span className="text-xs text-gray-400 line-through">
-                      {selectedProduct.originalPrice.toLocaleString('uz-UZ')} so'm
+                      {formatPrice(selectedProduct.originalPrice, true, language)}
                     </span>
                   )}
                 </div>
@@ -1241,7 +1290,7 @@ export const TelegramMiniApp: React.FC = () => {
                   <div className="flex justify-between text-gray-600 dark:text-gray-300">
                     <span>{language === "ru" ? "Ежемесячный платеж:" : "Oylik to'lov:"}</span>
                     <span className="font-extrabold text-[#640199] dark:text-purple-300">
-                      {Math.round(selectedProduct.price / selectedMonths).toLocaleString('uz-UZ')} so'm / oy
+                      {formatPrice(Math.round(selectedProduct.price / selectedMonths), true, language)}{perMonth}
                     </span>
                   </div>
                   <div className="flex justify-between text-gray-500 dark:text-gray-400">
@@ -1320,6 +1369,7 @@ export const TelegramMiniApp: React.FC = () => {
                   tgHaptic('light');
                   setIsCheckoutOpen(false);
                 }}
+                aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 className="p-1 rounded-full text-gray-400 hover:text-gray-900 dark:hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -1333,14 +1383,14 @@ export const TelegramMiniApp: React.FC = () => {
                 <div className="flex justify-between font-bold text-xs">
                   <span>{language === "ru" ? "Сумма заказа:" : "Buyurtma summasi:"}</span>
                   <span className="text-[#640199] dark:text-purple-300">
-                    {(directCheckoutProduct ? directCheckoutProduct.price : cartTotal).toLocaleString('uz-UZ')} so'm
+                    {formatPrice((directCheckoutProduct ? directCheckoutProduct.price : cartTotal), true, language)}
                   </span>
                 </div>
                 {checkoutPaymentMode === 'installment' && (
                   <div className="flex justify-between text-[11px] text-gray-600 dark:text-gray-300">
                     <span>{language === "ru" ? `Ежемесячный платеж (${checkoutMonths} мес):` : `Oylik to'lov (${checkoutMonths} oy):`}</span>
                     <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
-                      {Math.round((directCheckoutProduct ? directCheckoutProduct.price : cartTotal) / checkoutMonths).toLocaleString('uz-UZ')} so'm/oy
+                      {formatPrice(Math.round((directCheckoutProduct ? directCheckoutProduct.price : cartTotal) / checkoutMonths), true, language)}{perMonth}
                     </span>
                   </div>
                 )}
@@ -1428,6 +1478,8 @@ export const TelegramMiniApp: React.FC = () => {
                 <label className="font-semibold text-gray-700 dark:text-gray-300">{language === "ru" ? "Номер телефона:" : "Telefon raqamingiz:"}</label>
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   required
                   value={checkoutPhone}
                   onChange={(e) => setCheckoutPhone(e.target.value)}
@@ -1445,7 +1497,7 @@ export const TelegramMiniApp: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-slate-750 border border-gray-200 dark:border-slate-700 focus:outline-none focus:border-purple-600 text-xs text-gray-900 dark:text-white"
                 >
                   {REGIONS.map(r => (
-                    <option key={r} value={r}>{r}</option>
+                    <option key={r} value={r}>{language === 'ru' ? (REGIONS_RU[r] || r) : r}</option>
                   ))}
                 </select>
               </div>
@@ -1513,12 +1565,12 @@ export const TelegramMiniApp: React.FC = () => {
               </div>
               <div className="flex justify-between text-gray-600 dark:text-gray-300">
                 <span>{language === "ru" ? "Итоговая сумма:" : "Jami summa:"}</span>
-                <span className="font-bold">{orderSuccessData.totalPrice.toLocaleString('uz-UZ')} so'm</span>
+                <span className="font-bold">{formatPrice(orderSuccessData.totalPrice, true, language)}</span>
               </div>
-              {orderSuccessData.monthlyPayment && (
+              {orderSuccessData.paymentMode !== 'full' && !!orderSuccessData.monthlyPayment && orderSuccessData.monthlyPayment > 0 && (
                 <div className="flex justify-between text-purple-600 dark:text-purple-400 font-semibold">
                   <span>{language === "ru" ? "Ежемесячный платеж:" : "Oylik to'lov:"}</span>
-                  <span>{orderSuccessData.monthlyPayment.toLocaleString('uz-UZ')} so'm/oy</span>
+                  <span>{formatPrice(orderSuccessData.monthlyPayment, true, language)}{perMonth}</span>
                 </div>
               )}
             </div>

@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Scale, X, ShoppingBag, Trash2, Check, ArrowRight } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -64,6 +64,16 @@ export const ProductComparisonModal: React.FC = () => {
     user
   } = useStore();
   const { t, language } = useTranslation();
+
+  // Escape tugmasi bilan yopish
+  useEffect(() => {
+    if (!isComparisonModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeComparisonModal();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isComparisonModalOpen, closeComparisonModal]);
 
   if (!isComparisonModalOpen) return null;
 
@@ -130,7 +140,9 @@ export const ProductComparisonModal: React.FC = () => {
                 </button>
               )}
               <button
+                type="button"
                 onClick={closeComparisonModal}
+                aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -168,6 +180,7 @@ export const ProductComparisonModal: React.FC = () => {
                           onClick={() => removeFromComparison(p.id)}
                           className="absolute top-2 right-2 p-1 text-gray-400 hover:text-rose-500 rounded-lg hover:bg-white dark:hover:bg-slate-700 transition-colors"
                           title={t('compareModalRemove')}
+                          aria-label={t('compareModalRemove')}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -225,10 +238,14 @@ export const ProductComparisonModal: React.FC = () => {
                     <span className="font-bold text-gray-400">{t('compareModalZeroDownLabel')}</span>
                     {comparedProducts.map((p) => (
                       <div key={p.id} className="flex justify-center">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">
-                          <Check className="w-3 h-3" />
-                          {t('compareModalZeroDownAvailable')}
-                        </span>
+                        {p.hasZeroDown ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">
+                            <Check className="w-3 h-3" />
+                            {t('compareModalZeroDownAvailable')}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold text-gray-400">—</span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -237,7 +254,7 @@ export const ProductComparisonModal: React.FC = () => {
                   <div className="grid grid-cols-5 gap-4 py-3 items-center">
                     <span className="font-bold text-gray-400">{t('compareModalInStockLabel')}</span>
                     {comparedProducts.map((p) => (
-                      <span key={p.id} className="text-center font-bold text-emerald-600">
+                      <span key={p.id} className={`text-center font-bold ${p.inStock ? 'text-emerald-600' : 'text-rose-500'}`}>
                         {p.inStock ? t('compareModalInStock') : t('compareModalOutOfStock')}
                       </span>
                     ))}

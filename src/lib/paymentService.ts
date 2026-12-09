@@ -29,16 +29,27 @@ export interface PaymentMerchantConfig {
 
 const STORAGE_KEY = 'elrizo_payment_merchant_config';
 
-const getEnv = (key: string, fallback: string): string => {
+// Ommaviy (maxfiy bo'lmagan) merchant identifikatorlari.
+// Next.js brauzer bundle'iga faqat LITERAL `process.env.NEXT_PUBLIC_*` murojaatlarini joylaydi —
+// dinamik `process.env[key]` brauzerda doim bo'sh bo'lib, mijozlar demo merchant'ga yo'naltirilardi.
+const PUBLIC_ENV: Record<string, string | undefined> = {
+  PAYME_MERCHANT_ID: process.env.NEXT_PUBLIC_PAYME_MERCHANT_ID,
+  CLICK_SERVICE_ID: process.env.NEXT_PUBLIC_CLICK_SERVICE_ID,
+  CLICK_MERCHANT_ID: process.env.NEXT_PUBLIC_CLICK_MERCHANT_ID,
+};
+
+const getEnv = (key: 'PAYME_MERCHANT_ID' | 'CLICK_SERVICE_ID' | 'CLICK_MERCHANT_ID', fallback: string): string => {
+  if (PUBLIC_ENV[key]) return PUBLIC_ENV[key] as string;
   if (typeof process !== 'undefined' && process.env) {
-    if (process.env[`NEXT_PUBLIC_${key}`]) return process.env[`NEXT_PUBLIC_${key}`] as string;
     if (process.env[key]) return process.env[key] as string;
     if (process.env[`VITE_${key}`]) return process.env[`VITE_${key}`] as string;
   }
   return fallback;
 };
 
-// Retrieve configured merchant details from localStorage or environment variables
+// Retrieve configured merchant details from localStorage or environment variables.
+// MUHIM: maxfiy kalitlar (PAYME_KEY, CLICK_SECRET_KEY) faqat serverdagi webhook'larda kerak.
+// Ular brauzerda o'qilmaydi va localStorage'ga yozilmaydi (XSS orqali o'g'irlanmasligi uchun).
 export const getPaymentMerchantConfig = (): PaymentMerchantConfig => {
   if (typeof window !== 'undefined') {
     try {
@@ -46,12 +57,17 @@ export const getPaymentMerchantConfig = (): PaymentMerchantConfig => {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed && typeof parsed === 'object') {
+          // Eski versiyalar saqlab qo'ygan maxfiy kalitlarni tozalash
+          if (parsed.paymeKey || parsed.clickSecretKey) {
+            const { paymeKey: _pk, clickSecretKey: _ck, ...safe } = parsed;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
+          }
           return {
             paymeMerchantId: parsed.paymeMerchantId || getEnv('PAYME_MERCHANT_ID', ''),
-            paymeKey: parsed.paymeKey || getEnv('PAYME_KEY', ''),
+            paymeKey: '',
             clickServiceId: parsed.clickServiceId || getEnv('CLICK_SERVICE_ID', ''),
             clickMerchantId: parsed.clickMerchantId || getEnv('CLICK_MERCHANT_ID', ''),
-            clickSecretKey: parsed.clickSecretKey || getEnv('CLICK_SECRET_KEY', ''),
+            clickSecretKey: '',
             isLive: Boolean(parsed.paymeMerchantId || getEnv('PAYME_MERCHANT_ID', '')),
           };
         }
@@ -65,10 +81,10 @@ export const getPaymentMerchantConfig = (): PaymentMerchantConfig => {
 
   return {
     paymeMerchantId,
-    paymeKey: getEnv('PAYME_KEY', ''),
+    paymeKey: '',
     clickServiceId,
     clickMerchantId,
-    clickSecretKey: getEnv('CLICK_SECRET_KEY', ''),
+    clickSecretKey: '',
     isLive: Boolean(paymeMerchantId || clickServiceId),
   };
 };
@@ -77,7 +93,8 @@ export const savePaymentMerchantConfig = (config: Partial<PaymentMerchantConfig>
   if (typeof window !== 'undefined') {
     try {
       const current = getPaymentMerchantConfig();
-      const updated = { ...current, ...config };
+      const { paymeKey: _pk, clickSecretKey: _ck, ...rest } = { ...current, ...config };
+      const updated = rest;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     } catch (err) {
       console.warn('Failed to save payment merchant config:', err);

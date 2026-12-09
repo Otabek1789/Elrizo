@@ -454,3 +454,22 @@ html.dark .auth-103-otp-digit-input:focus {
     border-color: #7000FF !important;
     box-shadow: 0 0 0 3px rgba(112, 0, 255, 0.3) !important;
 }
+
+/* 768–870px oralig'ida desktop panellar yashiringan, Tailwind md:hidden esa mobil tab-switcherni ham yashiradi —
+   natijada Kirish/Ro'yxatdan o'tish o'rtasida almashib bo'lmay qolardi. Shu oraliqda switcherni ko'rsatamiz. */
+@media (min-width: 768px) and (max-width: 870px) {
+    .auth-103-container .auth-103-mobile-only {
+        display: flex !important;
+    }
+}
+
+/* Dark mode: brauzer autofill fonini qorong'i input foniga moslash (aks holda qorong'i rejimda och kulrang fon chiqadi) */
+html.dark .auth-103-input-field input:-webkit-autofill,
+html.dark .auth-103-input-field input:-webkit-autofill:hover,
+html.dark .auth-103-input-field input:-webkit-autofill:focus,
+html.dark .auth-103-input-field input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px #2B234B inset !important;
+    box-shadow: 0 0 0 1000px #2B234B inset !important;
+    -webkit-text-fill-color: #F9FAFB !important;
+    caret-color: #F9FAFB !important;
+}

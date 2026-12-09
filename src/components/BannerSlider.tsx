@@ -234,7 +234,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
                 ? 'w-7 sm:w-8 bg-white shadow-sm' 
                 : 'w-2 sm:w-2.5 bg-white/40 hover:bg-white/70'
             }`}
-            aria-label={`Slayd ${idx + 1}`}
+            aria-label={language === 'ru' ? `Слайд ${idx + 1}` : `Slayd ${idx + 1}`}
           />
         ))}
       </div>

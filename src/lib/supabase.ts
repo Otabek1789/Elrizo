@@ -16,8 +16,10 @@ const getEnvVar = (key: string, fallback: string): string => {
   return fallback;
 };
 
-const supabaseUrl = getEnvVar('SUPABASE_URL', 'https://bdpmekcxbfeydodkyrbn.supabase.co');
-const supabaseAnonKey = getEnvVar(
+// Next.js brauzer bundle'iga faqat LITERAL `process.env.NEXT_PUBLIC_*` murojaatlarini joylaydi;
+// getEnvVar ichidagi dinamik `process.env[...]` brauzerda doim bo'sh, shuning uchun avval literal o'qiymiz.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || getEnvVar('SUPABASE_URL', 'https://bdpmekcxbfeydodkyrbn.supabase.co');
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || getEnvVar(
   'SUPABASE_ANON_KEY',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJkcG1la2N4YmZleWRvZGt5cmJuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIwNjI1NzcsImV4cCI6MjEwNzYzODU3N30.Ykj64EUX08JYpb0YMQFtjeVhtiyJU3pEnxqkA4tOt9E'
 );
@@ -315,7 +317,10 @@ export function mapProductFromSupabase(d: any): Product {
     categoryId: d.category_id || 'cat-smartphones',
     categoryName: d.category_name || 'Smartfonlar va gadjetlar',
     inStock: d.in_stock !== false,
-    stockCount: Number(d.stock_count) || 10,
+    // 0 qoldiq haqiqiy qiymat: uni 10 ga aylantirib yubormaslik kerak (tugagan tovar sotuvda ko'rinib qolardi)
+    stockCount: d.stock_count === null || d.stock_count === undefined || !Number.isFinite(Number(d.stock_count))
+      ? 10
+      : Number(d.stock_count),
     isBestSeller: Boolean(d.is_best_seller),
     isWeeklyOffer: Boolean(d.is_weekly_offer),
     hasZeroDown: d.has_zero_down !== false,
@@ -344,7 +349,7 @@ export function mapProductToSupabase(p: Product): any {
     category_id: p.categoryId,
     category_name: p.categoryName,
     in_stock: p.inStock,
-    stock_count: p.stockCount || 10,
+    stock_count: typeof p.stockCount === 'number' && Number.isFinite(p.stockCount) ? p.stockCount : 10,
     is_best_seller: p.isBestSeller || false,
     is_weekly_offer: p.isWeeklyOffer || false,
     has_zero_down: p.hasZeroDown !== false,

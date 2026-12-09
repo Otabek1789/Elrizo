@@ -5,6 +5,26 @@ import { supabase } from '../lib/supabase';
 const TELEGRAM_PROXY_URL = '/api/telegram/send';
 export const TELEGRAM_ADMIN_CHAT_ID = '7373118052';
 export const TELEGRAM_BOT_USERNAME = 'elrizo_bot';
+const SITE_URL = 'https://elrizonasiya.vercel.app';
+
+/**
+ * Foydalanuvchiga ko'rsatiladigan xabarlar tili (zustand persist kalitidan o'qiladi).
+ * useStore bu fayldan import qilgani uchun aylanma importning oldini olish maqsadida store import qilinmaydi.
+ */
+function uiLang(): 'uz' | 'ru' {
+  try {
+    if (typeof window === 'undefined') return 'uz';
+    const raw = window.localStorage.getItem('elrizo_store_v3');
+    const lang = raw ? JSON.parse(raw)?.state?.language : null;
+    return lang === 'ru' ? 'ru' : 'uz';
+  } catch {
+    return 'uz';
+  }
+}
+
+function tr(uz: string, ru: string): string {
+  return uiLang() === 'ru' ? ru : uz;
+}
 
 /**
  * HTML matnidagi maxsus belgilarni tozalash (Telegram parse_mode=HTML xatolik bermasligi uchun)
@@ -42,14 +62,14 @@ export async function sendTelegramMessage(text: string, chatId = TELEGRAM_ADMIN_
       console.warn("Telegram API error:", data);
       return { 
         success: false, 
-        error: data.description || "Telegramga yuborishda xatolik yuz berdi" 
+        error: data.description || tr("Telegramga yuborishda xatolik yuz berdi", "Ошибка отправки в Telegram") 
       };
     }
 
     return { success: true };
   } catch (err: any) {
     console.error("Telegram fetch exception:", err);
-    return { success: false, error: err.message || "Tarmoq xatosi" };
+    return { success: false, error: err.message || tr("Tarmoq xatosi", "Ошибка сети") };
   }
 }
 
@@ -173,7 +193,9 @@ export async function sendProductToTelegram(
   const qty = options?.quantity || 1;
   const totalPrice = price * qty;
   const monthly = options?.monthlyPayment || Math.round((totalPrice * 1.24) / 12);
-  const photo = product.images?.[0] || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800';
+  const rawPhoto = product.images?.[0] || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800';
+  // Telegram faqat to'liq https havolani qabul qiladi: lokal yo'lni (/products/...) sayt manziliga aylantiramiz
+  const photo = rawPhoto.startsWith('/') && !rawPhoto.startsWith('//') ? `${SITE_URL}${rawPhoto}` : rawPhoto;
   const targetChat = options?.chatId || TELEGRAM_ADMIN_CHAT_ID;
 
   const now = new Date().toLocaleString('uz-UZ', {
@@ -225,12 +247,12 @@ export async function sendProductToTelegram(
   if (res.success) {
     return {
       success: true,
-      message: `«${product.title}» Telegramga muvaffaqiyatli tashlandi!`,
+      message: tr(`«${product.title}» Telegramga muvaffaqiyatli tashlandi!`, `«${product.title}» успешно отправлен в Telegram!`),
     };
   } else {
     return {
       success: false,
-      message: res.error || "Telegramga yuborishda xatolik yuz berdi",
+      message: res.error || tr("Telegramga yuborishda xatolik yuz berdi", "Ошибка отправки в Telegram"),
     };
   }
 }
@@ -244,7 +266,7 @@ export async function sendCartToTelegram(
   user?: User | null
 ): Promise<{ success: boolean; message: string }> {
   if (!items || items.length === 0) {
-    return { success: false, message: "Savat bo'sh!" };
+    return { success: false, message: tr("Savat bo'sh!", "Корзина пуста!") };
   }
 
   const now = new Date().toLocaleString('uz-UZ');
@@ -268,12 +290,12 @@ ${user ? `👤 <b>Xaridor:</b> ${escapeHtml(user.fullName)}\n📞 <b>Telefon:</b
   if (res.success) {
     return {
       success: true,
-      message: "Savatdagi barcha tovarlar Telegram botga yuborildi!",
+      message: tr("Savatdagi barcha tovarlar Telegram botga yuborildi!", "Все товары из корзины отправлены в Telegram-бот!"),
     };
   } else {
     return {
       success: false,
-      message: res.error || "Telegram botga yuborishda xatolik yuz berdi",
+      message: res.error || tr("Telegram botga yuborishda xatolik yuz berdi", "Ошибка отправки в Telegram-бот"),
     };
   }
 }
@@ -312,12 +334,12 @@ export async function testTelegramBotConnection(): Promise<{ success: boolean; m
   if (res.success) {
     return {
       success: true,
-      message: "Telegramga test xabar muvaffaqiyatli yuborildi! @elrizo_bot chattingizni tekshiring.",
+      message: tr("Telegramga test xabar muvaffaqiyatli yuborildi! @elrizo_bot chattingizni tekshiring.", "Тестовое сообщение отправлено в Telegram! Проверьте чат с @elrizo_bot."),
     };
   } else {
     return {
       success: false,
-      message: res.error || "Xatolik: ehtimol @elrizo_bot ga kirib Start tugmasini bosmagansiz.",
+      message: res.error || tr("Xatolik: ehtimol @elrizo_bot ga kirib Start tugmasini bosmagansiz.", "Ошибка: возможно, вы не нажали Start в @elrizo_bot."),
     };
   }
 }

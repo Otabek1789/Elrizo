@@ -73,13 +73,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleSendProductToTelegram = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isSendingTg) return;
     setIsSendingTg(true);
-    const res = await sendProductToTelegram(product, { user });
-    setIsSendingTg(false);
-    if (res.success) {
-      addToast(`«${product.title}» ${t('telegramProductSent')}`, 'success');
-    } else {
-      addToast(res.message, 'error');
+    try {
+      const res = await sendProductToTelegram(product, { user });
+      if (res.success) {
+        addToast(`«${product.title}» ${t('telegramProductSent')}`, 'success');
+      } else {
+        addToast(res.message, 'error');
+      }
+    } catch {
+      addToast(language === 'ru' ? 'Не удалось отправить в Telegram' : "Telegramga yuborib bo'lmadi", 'error');
+    } finally {
+      setIsSendingTg(false);
     }
   };
 
@@ -133,6 +139,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             onClick={handleToggleFavorite}
             className="p-1.5 sm:p-2 rounded-full bg-white/95 hover:bg-white text-gray-400 hover:text-rose-500 transition-all duration-150 hover:scale-110 active:scale-90 shadow-sm cursor-pointer"
             title={t('addToFavoritesTitle')}
+            aria-label={t('addToFavoritesTitle')}
+            aria-pressed={favorite}
           >
             <Heart
               className={`w-4 h-4 transition-colors ${
@@ -181,7 +189,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   <span>0-0-12</span>
                 </span>
               )}
-              {product.discountPercentage && (
+              {(product.discountPercentage || 0) > 0 && (
                 <span className="inline-flex items-center justify-center bg-rose-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-md shadow-sm">
                   -{product.discountPercentage}%
                 </span>
@@ -267,7 +275,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
           {/* Original and Current Total Price */}
           <div className="pt-0.5">
-            {product.originalPrice && (
+            {!!product.originalPrice && product.originalPrice > product.price && (
               <span className="text-[10px] sm:text-[11px] text-gray-400 line-through mr-1.5 sm:mr-2 font-medium">
                 {formatPrice(product.originalPrice, true, language)}
               </span>

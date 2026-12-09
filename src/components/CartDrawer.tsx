@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from '@/lib/navigation';
 import { X, Trash2, ShoppingBag, ArrowRight, CreditCard, Tag, Check, Sparkles, Send, RefreshCw } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -28,21 +28,57 @@ export const CartDrawer: React.FC = () => {
     user,
     openLoginRequiredModal,
     addToast,
+    products,
   } = useStore();
   const { t, language } = useTranslation();
 
   const [isSendingTg, setIsSendingTg] = useState(false);
 
   const handleSendCartToTelegram = async () => {
+    if (isSendingTg) return;
     setIsSendingTg(true);
-    const res = await sendCartToTelegram(cart, finalTotal, user);
-    setIsSendingTg(false);
-    if (res.success) {
-      addToast(t('telegramSentSuccess'), 'success');
-    } else {
-      addToast(res.message, 'error');
+    try {
+      const res = await sendCartToTelegram(cart, useStore.getState().getFinalTotal(), user);
+      if (res.success) {
+        addToast(t('telegramSentSuccess'), 'success');
+      } else {
+        addToast(res.message, 'error');
+      }
+    } catch {
+      addToast(
+        language === 'ru' ? 'Ошибка отправки в Telegram. Попробуйте ещё раз.' : "Telegramga yuborishda xatolik. Qayta urinib ko'ring.",
+        'error'
+      );
+    } finally {
+      setIsSendingTg(false);
     }
   };
+
+  // Drawer ochiq bo'lganda: Escape bilan yopish va fon scrollini bloklash
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCart();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isCartOpen, closeCart]);
+
+  // Savat summasi promokodning minimal summasidan kamaysa — promokodni bekor qilish
+  const cartTotalForPromo = getCartTotal();
+  useEffect(() => {
+    const state = useStore.getState();
+    const promo = state.appliedPromoCode;
+    const currentTotal = state.getCartTotal();
+    if (promo?.minOrderAmount && currentTotal > 0 && currentTotal < promo.minOrderAmount) {
+      state.removePromoCode();
+    }
+  }, [cartTotalForPromo, appliedPromoCode]);
 
   if (!isCartOpen) return null;
 
@@ -78,7 +114,7 @@ export const CartDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 overflow-hidden animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-label={t('cart')}>
       {/* Backdrop */}
       <div
         onClick={closeCart}
@@ -97,6 +133,7 @@ export const CartDrawer: React.FC = () => {
             </div>
             <button
               onClick={closeCart}
+              aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
               className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors"
             >
               <X className="w-5 h-5" />
@@ -123,7 +160,9 @@ export const CartDrawer: React.FC = () => {
               </div>
             ) : (
               cart.map((item) => {
-                const itemMonthly = calculateMonthlyPaymentQuick(item.product.price, item.selectedInstallmentMonths || 12);
+                const itemMonthly = calculateMonthlyPaymentQuick(item.product.price, item.selectedInstallmentMonths || 12, item.product.hasZeroDown !== false);
+                const liveStock = products.find((p) => p.id === item.product.id)?.stockCount ?? item.product.stockCount;
+                const atStockLimit = typeof liveStock === 'number' && item.quantity >= liveStock;
                 return (
                   <div
                     key={item.product.id}
@@ -175,7 +214,8 @@ export const CartDrawer: React.FC = () => {
                           </span>
                           <button
                             onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                            className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 font-bold"
+                            disabled={atStockLimit}
+                            className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             +
                           </button>
@@ -184,7 +224,8 @@ export const CartDrawer: React.FC = () => {
                         <button
                           onClick={() => removeFromCart(item.product.id)}
                           className="p-1.5 text-gray-400 hover:text-rose-500 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition-colors"
-                          title={t('clearCartBtn')}
+                          title={language === 'ru' ? 'Удалить' : "O'chirish"}
+                          aria-label={language === 'ru' ? 'Удалить' : "O'chirish"}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

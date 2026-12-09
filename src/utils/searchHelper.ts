@@ -24,7 +24,8 @@ const SYNONYMS: Record<string, string[]> = {
   'artel': ['артел', 'artel'],
   'дайсон': ['dyson', 'airwrap'],
   'dyson': ['дайсон', 'airwrap', 'dyson'],
-  'xiaomi': ['сяоми', 'redmi', 'mi', 'xiaomi'],
+  // 'mi' qisqartmasi olib tashlandi: u deyarli har qanday matnga (premium, minimal...) mos kelib qolardi
+  'xiaomi': ['сяоми', 'redmi', 'xiaomi'],
   'redmi': ['xiaomi', 'редми', 'redmi'],
   'телефон': ['smartfon', 'smartphone', 'phone'],
   'smartfon': ['телефон', 'smartphone', 'phone', 'smartfon'],
@@ -85,11 +86,13 @@ export function searchProducts(products: Product[], rawQuery: string): Product[]
 
   const normalizedQuery = normalizeSearchText(query);
   const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  // Asl (transliteratsiyasiz) tokenlar — kirillcha sinonim kalitlari (masalan 'телефон') uchun
+  const rawTokens = query.toLowerCase().split(/\s+/).filter(Boolean);
 
   if (queryTokens.length === 0) return products;
 
   // Har bir token uchun mumkin bo'lgan sinonimlar
-  const tokenGroups = queryTokens.map((token) => {
+  const tokenGroups = queryTokens.map((token, idx) => {
     const variants = new Set<string>();
     variants.add(token);
 
@@ -100,6 +103,10 @@ export function searchProducts(products: Product[], rawQuery: string): Product[]
     }
     if (SYNONYMS[token]) {
       SYNONYMS[token].forEach((s) => variants.add(normalizeSearchText(s)));
+    }
+    const rawToken = rawTokens.length === queryTokens.length ? rawTokens[idx] : undefined;
+    if (rawToken && rawToken !== token && SYNONYMS[rawToken]) {
+      SYNONYMS[rawToken].forEach((s) => variants.add(normalizeSearchText(s)));
     }
 
     return Array.from(variants);

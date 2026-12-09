@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -24,6 +24,16 @@ import { InfoModalTopic } from '../types';
 export const InfoModal: React.FC = () => {
   const { infoModalTopic, closeInfoModal } = useStore();
   const { language } = useTranslation();
+
+  // Escape tugmasi bilan yopish
+  useEffect(() => {
+    if (!infoModalTopic) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeInfoModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [infoModalTopic, closeInfoModal]);
 
   if (!infoModalTopic) return null;
 
@@ -206,7 +216,7 @@ export const InfoModal: React.FC = () => {
                   <div className="w-5 h-5 rounded-full bg-uzum-primary text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</div>
                   <div>
                     <div className="font-bold text-gray-900 dark:text-white">{isRu ? 'Получите товар у курьера' : 'Tovarni kuryerdan bepul qabul qilib oling'}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">{isRu ? 'Kурьер доставит заказ до двери, проверит целостность и передаст гарантийный талон.' : 'Kuryer buyurtmani eshikkacha yetkazib, kafolat talonini topshiradi.'}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400">{isRu ? 'Курьер доставит заказ до двери, проверит целостность и передаст гарантийный талон.' : 'Kuryer buyurtmani eshikkacha yetkazib, kafolat talonini topshiradi.'}</div>
                   </div>
                 </div>
               </div>
@@ -356,7 +366,7 @@ export const InfoModal: React.FC = () => {
                   </div>
                   <div className="text-[11px] text-gray-500">{isRu ? 'Ташкент / Удаленно • Полная занятость' : 'Toshkent / Masofaviy • To\'liq bandlik'}</div>
                 </div>
-                <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded">Faol</span>
+                <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded">{isRu ? 'Активна' : 'Faol'}</span>
               </div>
 
               <div className="p-3 bg-gray-50 dark:bg-slate-800/80 rounded-xl border border-gray-200/80 dark:border-slate-700 flex items-center justify-between">
@@ -366,7 +376,7 @@ export const InfoModal: React.FC = () => {
                   </div>
                   <div className="text-[11px] text-gray-500">{isRu ? 'Ташкент и регионы • Свободный график' : 'Toshkent va viloyatlar • Moslashuvchan grafik'}</div>
                 </div>
-                <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded">Faol</span>
+                <span className="px-2 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded">{isRu ? 'Активна' : 'Faol'}</span>
               </div>
             </div>
 
@@ -457,8 +467,14 @@ export const InfoModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        onClick={closeInfoModal}
+      >
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="info-modal-title"
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -479,12 +495,14 @@ export const InfoModal: React.FC = () => {
                 {infoModalTopic === 'vacancies' && <Briefcase className="w-4 h-4" />}
                 {infoModalTopic === 'app' && <Smartphone className="w-4 h-4" />}
               </div>
-              <h3 className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white">
+              <h3 id="info-modal-title" className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white">
                 {getTitle(infoModalTopic)}
               </h3>
             </div>
             <button
+              type="button"
               onClick={closeInfoModal}
+              aria-label={isRu ? 'Закрыть' : 'Yopish'}
               className="p-1.5 rounded-full hover:bg-gray-200 dark:hover:bg-slate-800 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
             >
               <X className="w-5 h-5" />

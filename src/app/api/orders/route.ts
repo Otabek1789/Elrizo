@@ -18,6 +18,8 @@ const num = (v: unknown) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
+// Summalar manfiy bo'la olmaydi (aks holda to'lov webhook'lari va hisobotlar buziladi)
+const money = (v: unknown) => Math.max(0, Math.round(num(v)));
 
 export async function GET(req: Request) {
   const auth = requireAdmin(req);
@@ -67,19 +69,23 @@ export async function POST(req: Request) {
     phone: str(body.phone, 30),
     city: str(body.city, 100) || 'Toshkent',
     address: str(body.address, 500),
-    total_price: num(body.totalPrice),
-    monthly_payment: num(body.monthlyPayment),
+    total_price: money(body.totalPrice),
+    monthly_payment: money(body.monthlyPayment),
     payment_mode: str(body.paymentMode, 40),
-    installment_months: num(body.installmentMonths) || null,
+    installment_months: Math.max(0, Math.min(60, Math.floor(num(body.installmentMonths)))) || null,
     items,
     scoring_score: num(body.scoringScore) || 750,
     status,
     promo_code: str(body.promoCode, 50),
-    discount_amount: num(body.discountAmount),
-    cashback_earned: num(body.cashbackEarned),
-    cashback_spent: num(body.cashbackSpent),
+    discount_amount: money(body.discountAmount),
+    cashback_earned: money(body.cashbackEarned),
+    cashback_spent: money(body.cashbackSpent),
     updated_at: new Date().toISOString(),
   };
+
+  if (!isAdmin && (items.length === 0 || row.total_price <= 0)) {
+    return Response.json({ ok: false, error: 'invalid_order' }, { status: 400 });
+  }
 
   if (row.payment_mode === 'telegram_bot_user') {
     return Response.json({ ok: false, error: 'invalid_payment_mode' }, { status: 400 });

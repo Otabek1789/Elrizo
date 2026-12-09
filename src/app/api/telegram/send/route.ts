@@ -15,6 +15,12 @@ const hits = new Map<string, { count: number; reset: number }>();
 
 function rateLimited(ip: string): boolean {
   const now = Date.now();
+  // Xotira cheksiz o'smasligi uchun muddati o'tgan yozuvlarni tozalash
+  if (hits.size > 5000) {
+    hits.forEach((v, k) => {
+      if (v.reset < now) hits.delete(k);
+    });
+  }
   const entry = hits.get(ip);
   if (!entry || entry.reset < now) {
     hits.set(ip, { count: 1, reset: now + WINDOW_MS });

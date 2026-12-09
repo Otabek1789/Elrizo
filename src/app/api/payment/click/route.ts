@@ -80,6 +80,15 @@ export async function POST(req: Request) {
 
   // If Click reports an error from their side
   if (error < 0) {
+    // Click tomonida to'lov amalga oshmadi: kutilayotgan tranzaksiyani bekor qilamiz
+    try {
+      const pendingTx = await findTransactionByProviderId(click_trans_id);
+      if (pendingTx && pendingTx.status === 'pending') {
+        await saveTransaction({ ...pendingTx, status: 'cancelled', state: -1, cancelledAt: Date.now() });
+      }
+    } catch (e) {
+      console.warn('Click: tranzaksiyani bekor qilishda xatolik:', e);
+    }
     return Response.json({
       error: -9,
       error_note: 'Transaction cancelled by Click',
@@ -100,11 +109,15 @@ export async function POST(req: Request) {
         });
       }
 
-      if (order && Math.abs(order.amount - amount) > 10) {
+      if (amount <= 0 || (order && Math.abs(order.amount - amount) > 10)) {
         return Response.json({
           error: -2,
           error_note: 'Incorrect amount',
         });
+      }
+
+      if (order?.status === 'paid') {
+        return Response.json({ error: -4, error_note: 'Already paid' });
       }
 
       const existingTx = await findTransactionByProviderId(click_trans_id);
@@ -162,6 +175,18 @@ export async function POST(req: Request) {
         return Response.json({ error: -2, error_note: 'Incorrect amount' });
       }
 
+      // Prepare boshqa serverless instansiyada bajarilgan bo'lishi mumkin — buyurtma va summani qayta tekshiramiz
+      const order = await findOrderByContract(merchant_trans_id);
+      if (!order && !merchant_trans_id.startsWith('ELR-PAY-')) {
+        return Response.json({ error: -5, error_note: 'Order not found' });
+      }
+      if (amount <= 0 || (order && Math.abs(order.amount - amount) > 10)) {
+        return Response.json({ error: -2, error_note: 'Incorrect amount' });
+      }
+
+      // Kutish vaqtida parallel so'rov tranzaksiyani yakunlagan bo'lishi mumkin
+      tx = (await findTransactionByProviderId(click_trans_id)) || tx;
+
       if (tx.status === 'cancelled') {
         return Response.json({ error: -9, error_note: 'Transaction cancelled' });
       }
@@ -182,7 +207,6 @@ export async function POST(req: Request) {
       await saveTransaction(tx);
 
       // Telegram orqali adminga xabar yuborish
-      const order = await findOrderByContract(merchant_trans_id);
       await sendTelegramPaymentNotification({
         provider: 'Click',
         contractNumber: merchant_trans_id,

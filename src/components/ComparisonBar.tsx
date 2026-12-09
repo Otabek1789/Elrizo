@@ -48,6 +48,7 @@ export const ComparisonBar: React.FC = () => {
                   }}
                   className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center text-[10px] shadow"
                   title={language === 'ru' ? "Удалить" : "O'chirish"}
+                  aria-label={language === 'ru' ? "Удалить" : "O'chirish"}
                 >
                   <X className="w-2.5 h-2.5" />
                 </button>

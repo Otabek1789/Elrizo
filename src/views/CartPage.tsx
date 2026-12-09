@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from '@/lib/navigation';
 import { 
   ShoppingBag, 
@@ -96,15 +96,34 @@ export const CartPage: React.FC = () => {
     navigate('/checkout');
   };
 
+  // Savat summasi promokodning minimal buyurtma summasidan kamaysa — promokodni bekor qilish
+  useEffect(() => {
+    const state = useStore.getState();
+    const promo = state.appliedPromoCode;
+    const currentTotal = state.getCartTotal();
+    if (promo?.minOrderAmount && currentTotal > 0 && currentTotal < promo.minOrderAmount) {
+      state.removePromoCode();
+    }
+  }, [total, appliedPromoCode]);
+
   // Telegram orqali yuborish
   const handleSendToTelegram = async () => {
+    if (isSendingTg) return;
     setIsSendingTg(true);
-    const res = await sendCartToTelegram(cart, finalTotal, user);
-    setIsSendingTg(false);
-    if (res.success) {
-      addToast(t('telegramSentSuccess'), 'success');
-    } else {
-      addToast(res.message, 'error');
+    try {
+      const res = await sendCartToTelegram(cart, finalTotal, user);
+      if (res.success) {
+        addToast(t('telegramSentSuccess'), 'success');
+      } else {
+        addToast(res.message, 'error');
+      }
+    } catch {
+      addToast(
+        language === 'ru' ? 'Ошибка отправки в Telegram. Попробуйте ещё раз.' : "Telegramga yuborishda xatolik. Qayta urinib ko'ring.",
+        'error'
+      );
+    } finally {
+      setIsSendingTg(false);
     }
   };
 
@@ -248,7 +267,11 @@ export const CartPage: React.FC = () => {
               <div className="space-y-3">
                 {cart.map((item) => {
                   const months = item.selectedInstallmentMonths || 12;
-                  const itemMonthly = calculateMonthlyPaymentQuick(item.product.price, months);
+                  // Mahsulotning 0-0-12 sharti (ustama) va miqdorini hisobga olgan holda, store bilan bir xil yaxlitlash
+                  const itemMonthly = calculateMonthlyPaymentQuick(item.product.price * item.quantity, months, item.product.hasZeroDown !== false);
+                  // Ombordagi joriy qoldiq (savatdagi nusxa eskirgan bo'lishi mumkin)
+                  const liveStock = products.find((p) => p.id === item.product.id)?.stockCount ?? item.product.stockCount;
+                  const atStockLimit = typeof liveStock === 'number' && item.quantity >= liveStock;
                   const isFav = favorites.includes(item.product.id);
 
                   return (
@@ -308,7 +331,7 @@ export const CartPage: React.FC = () => {
                               </span>
                             )}
                             <span className="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-purple-100 dark:bg-purple-950/80 text-uzum-primary dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                              {formatPrice(itemMonthly * item.quantity, true, language)} / {language === 'ru' ? 'мес' : 'oyiga'}
+                              {formatPrice(itemMonthly, true, language)} / {language === 'ru' ? 'мес' : 'oyiga'}
                             </span>
                           </div>
                         </div>
@@ -332,7 +355,8 @@ export const CartPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                            className="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 text-gray-700 dark:text-white flex items-center justify-center hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors shadow-xs"
+                            disabled={atStockLimit}
+                            className="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 text-gray-700 dark:text-white flex items-center justify-center hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
                             title={language === 'ru' ? 'Увеличить' : 'Ko\'paytirish'}
                           >
                             <Plus className="w-3.5 h-3.5" />

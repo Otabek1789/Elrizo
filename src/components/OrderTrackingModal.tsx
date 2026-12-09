@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Search, 
@@ -18,6 +18,7 @@ import {
 import { useStore } from '../store/useStore';
 import { useTranslation } from '../utils/translations';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
+import { formatPrice } from '../utils/calculator';
 import { OrderQrCode } from './OrderQrCode';
 
 interface TrackingStatusStep {
@@ -66,6 +67,24 @@ const STEP_TRANSLATIONS: Record<string, { titleRu: string; descRu: string }> = {
   'Viloyatga jo\'natildi': { titleRu: 'Отправлено в регион', descRu: 'Направлено на региональный склад' },
 };
 
+// Demo buyurtmalardagi o'zbekcha matnlarning ruscha tarjimasi (sana/manzil/kuryer)
+const DEMO_TEXT_RU: Record<string, string> = {
+  'Taxminan bugun 18:30': 'Примерно сегодня 18:30',
+  'Kutilmoqda': 'Ожидается',
+  'Bugun, 18:30 gacha': 'Сегодня, до 18:30',
+  '21-Oktabr, 14:00 gacha': '21 октября, до 14:00',
+  'Toshkent shahri': 'г. Ташкент',
+  'Samarqand shahri': 'г. Самарканд',
+  'Sardor Qodirov (Express Kuryer)': 'Сардор Кодиров (Экспресс-курьер)',
+};
+
+const localizeDemoText = (text: string | undefined, language: string): string => {
+  if (!text) return '';
+  if (language !== 'ru') return text;
+  if (DEMO_TEXT_RU[text]) return DEMO_TEXT_RU[text];
+  return text.replace(/^(\d{1,2})-Okt\b/, '$1 окт');
+};
+
 const DEMO_ORDERS: Record<string, MockOrderTrackingData> = {
   'ELR-849201': {
     orderNumber: 'ELR-849201',
@@ -96,7 +115,8 @@ const DEMO_ORDERS: Record<string, MockOrderTrackingData> = {
     ],
     courierName: 'Sardor Qodirov (Express Kuryer)',
     courierPhone: '+998 97 780-45-12',
-    estimatedDelivery: 'Bugun, 18:30 gacha'
+    estimatedDelivery: 'Bugun, 18:30 gacha',
+    pickupOtp: '4829',
   },
   'ELR-731904': {
     orderNumber: 'ELR-731904',
@@ -125,7 +145,8 @@ const DEMO_ORDERS: Record<string, MockOrderTrackingData> = {
       { title: 'Viloyatga jo\'natildi', desc: 'Samarqand viloyati omboriga yo\'l oldi', date: 'Kutilmoqda', status: 'pending' },
       { title: 'Topshirildi', desc: 'Buyurtma topshiriladi', date: '21-Okt', status: 'pending' },
     ],
-    estimatedDelivery: '21-Oktabr, 14:00 gacha'
+    estimatedDelivery: '21-Oktabr, 14:00 gacha',
+    pickupOtp: '4829',
   }
 };
 
@@ -136,7 +157,19 @@ export const OrderTrackingModal: React.FC = () => {
   const [activeOrder, setActiveOrder] = useState<MockOrderTrackingData | null>(null);
   const [notFound, setNotFound] = useState(false);
 
+  // Escape tugmasi bilan yopish
+  useEffect(() => {
+    if (!isOrderTrackingOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeOrderTracking();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOrderTrackingOpen, closeOrderTracking]);
+
   if (!isOrderTrackingOpen) return null;
+
+  const L = (text: string | undefined) => localizeDemoText(text, language);
 
   const handleSearch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -150,11 +183,12 @@ export const OrderTrackingModal: React.FC = () => {
       return;
     }
 
-    // Check real orders in store
-    const realOrder = orders.find(o => 
+    // Check real orders in store (telefon bo'yicha qidiruv faqat raqamlar bo'yicha: "+998 90 123" == "99890123")
+    const queryDigits = query.replace(/\D/g, '');
+    const realOrder = orders.find(o =>
       (o.contractNumber && o.contractNumber.toUpperCase().includes(query)) ||
-      o.id.toUpperCase().includes(query) || 
-      o.customerPhone.includes(query)
+      (o.id || '').toUpperCase().includes(query) ||
+      (queryDigits.length >= 7 && (o.customerPhone || '').replace(/\D/g, '').includes(queryDigits))
     );
 
     if (realOrder) {
@@ -164,11 +198,12 @@ export const OrderTrackingModal: React.FC = () => {
       const customOrder: MockOrderTrackingData = {
         orderNumber: realOrder.contractNumber || realOrder.id,
         buyerName: realOrder.customerName || (language === 'ru' ? 'Клиент' : 'Mijoz'),
-        buyerPhone: realOrder.customerPhone,
-        pinfl: realOrder.pinfl || '31204984500012',
+        buyerPhone: realOrder.customerPhone || '',
+        // Haqiqiy buyurtmada JShShIR bo'lmasa, shartnomaga soxta raqam yozilmasin
+        pinfl: realOrder.pinfl || '',
         address: realOrder.deliveryAddress || (language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri'),
         city: language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri',
-        date: realOrder.createdAt ? new Date(realOrder.createdAt).toLocaleDateString() : (language === 'ru' ? 'Сегодня' : 'Bugun'),
+        date: realOrder.createdAt ? new Date(realOrder.createdAt).toLocaleDateString(language === 'ru' ? 'ru-RU' : 'uz-UZ') : (language === 'ru' ? 'Сегодня' : 'Bugun'),
         totalAmount: realOrder.totalPrice,
         months: realOrder.installmentMonths || 12,
         monthlyPayment: realOrder.monthlyPayment || Math.round(realOrder.totalPrice / (realOrder.installmentMonths || 12)),
@@ -189,7 +224,8 @@ export const OrderTrackingModal: React.FC = () => {
         courierName: 'ELRIZO Express Courier',
         courierPhone: '+998 71 200-45-45',
         estimatedDelivery: language === 'ru' ? 'В течение 1-2 рабочих дней' : '1-2 ish kuni ichida',
-        pickupOtp: realOrder.courierOtp || '4829',
+        // Haqiqiy buyurtmada OTP bo'lmasa, soxta kod ko'rsatilmasin
+        pickupOtp: realOrder.courierOtp,
       };
       setActiveOrder(customOrder);
       setNotFound(false);
@@ -225,8 +261,13 @@ export const OrderTrackingModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div 
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={closeOrderTracking}
+    >
+      <div
+        role="dialog"
+        aria-modal="true" 
         className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
         onClick={e => e.stopPropagation()}
       >
@@ -249,6 +290,7 @@ export const OrderTrackingModal: React.FC = () => {
           <button
             type="button"
             onClick={closeOrderTracking}
+            aria-label={t('trackModalCloseBtn')}
             className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -256,7 +298,7 @@ export const OrderTrackingModal: React.FC = () => {
         </div>
 
         {/* Search Bar */}
-        <div className="p-6 pb-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
+        <div className="p-4 sm:p-6 pb-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
           <form onSubmit={handleSearch} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -270,7 +312,7 @@ export const OrderTrackingModal: React.FC = () => {
             </div>
             <button
               type="submit"
-              className="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-semibold text-sm transition-colors shadow-md shadow-primary-500/20"
+              className="px-4 sm:px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-semibold text-sm transition-colors shadow-md shadow-primary-500/20 shrink-0"
             >{t('trackModalSubmitBtn')}</button>
           </form>
 
@@ -295,7 +337,7 @@ export const OrderTrackingModal: React.FC = () => {
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {notFound ? (
             <div className="text-center py-12">
               <div className="w-16 h-16 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-500 mx-auto flex items-center justify-center mb-4">
@@ -324,12 +366,12 @@ export const OrderTrackingModal: React.FC = () => {
                     </span>
                   </div>
                   <h4 className="font-bold text-slate-900 dark:text-white text-lg">
-                    {activeOrder.totalAmount.toLocaleString()} {language === 'ru' ? 'сум' : "so'm"}
+                    {formatPrice(activeOrder.totalAmount, true, language)}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t('trackModalInstallmentDesc')} {language === 'ru' 
-                      ? `в течение ${activeOrder.months} мес. по ${activeOrder.monthlyPayment.toLocaleString()} сум/мес` 
-                      : `${activeOrder.months} oy davomida har oy ${activeOrder.monthlyPayment.toLocaleString()} so'mdan`}
+                    {t('trackModalInstallmentDesc')} {language === 'ru'
+                      ? `в течение ${activeOrder.months} мес. по ${formatPrice(activeOrder.monthlyPayment, true, 'ru')}/мес`
+                      : `${activeOrder.months} oy davomida har oy ${formatPrice(activeOrder.monthlyPayment, false)} so'mdan`}
                   </p>
                 </div>
 
@@ -379,7 +421,7 @@ export const OrderTrackingModal: React.FC = () => {
                               {language === 'ru' && STEP_TRANSLATIONS[step.title]?.titleRu ? STEP_TRANSLATIONS[step.title].titleRu : step.title}
                             </span>
                             <span className="text-[11px] text-slate-400 font-mono">
-                              {step.date}
+                              {L(step.date)}
                             </span>
                           </div>
                           <p className="text-xs text-slate-500 mt-0.5">
@@ -458,7 +500,7 @@ export const OrderTrackingModal: React.FC = () => {
                   {/* Courier contact buttons */}
                   <div className="flex gap-2">
                     <a
-                      href={`tel:${activeOrder.courierPhone}`}
+                      href={`tel:${(activeOrder.courierPhone || '').replace(/[^\d+]/g, '')}`}
                       className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                     >
                       <Phone className="w-3.5 h-3.5" />
@@ -493,7 +535,7 @@ export const OrderTrackingModal: React.FC = () => {
                   </p>
                   <p className="text-xs text-slate-500 flex items-center gap-1 mt-1">
                     <MapPin className="w-3 h-3 text-red-400" />
-                    {activeOrder.city}, {activeOrder.address}
+                    {L(activeOrder.city)}, {activeOrder.address}
                   </p>
                 </div>
 
@@ -504,14 +546,14 @@ export const OrderTrackingModal: React.FC = () => {
                       <span>{t('trackModalResponsibleCourier')}</span>
                     </div>
                     <p className="text-sm font-semibold text-slate-800">
-                      {activeOrder.courierName}
+                      {L(activeOrder.courierName)}
                     </p>
                     <p className="text-xs text-slate-500 flex items-center gap-1 mt-1">
                       <Phone className="w-3 h-3" />
                       {activeOrder.courierPhone}
                     </p>
                     <p className="text-xs text-emerald-600 font-medium mt-1">
-                      {language === 'ru' ? 'Ожидаемое время:' : 'Kutilayotgan vaqt:'} {activeOrder.estimatedDelivery}
+                      {language === 'ru' ? 'Ожидаемое время:' : 'Kutilayotgan vaqt:'} {L(activeOrder.estimatedDelivery)}
                     </p>
                   </div>
                 )}
@@ -531,7 +573,7 @@ export const OrderTrackingModal: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-2xl font-black font-mono tracking-widest text-amber-900 bg-amber-200/80 px-4 py-1.5 rounded-xl border border-amber-300">
-                      {activeOrder.pickupOtp || '4829'}
+                      {activeOrder.pickupOtp || '— — — —'}
                     </span>
                     <span className="text-[11px] text-amber-800 font-semibold">
                       {t('orderQrDesc')}
@@ -564,11 +606,11 @@ export const OrderTrackingModal: React.FC = () => {
                           {item.title}
                         </p>
                         <p className="text-xs text-slate-400">
-                          {item.quantity} {language === 'ru' ? 'шт' : 'dona'} × {item.price.toLocaleString()} {language === 'ru' ? 'сум' : "so'm"}
+                          {item.quantity} {language === 'ru' ? 'шт' : 'dona'} × {formatPrice(item.price, true, language)}
                         </p>
                       </div>
-                      <span className="font-semibold text-sm text-slate-900 dark:text-white">
-                        {(item.quantity * item.price).toLocaleString()} {language === 'ru' ? 'сум' : "so'm"}
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white shrink-0">
+                        {formatPrice(item.quantity * item.price, true, language)}
                       </span>
                     </div>
                   ))}

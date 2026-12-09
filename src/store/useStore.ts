@@ -224,6 +224,24 @@ interface StoreState {
   clearNotifications: () => void;
 }
 
+/** expiresAt (ISO sana) o'tgan bo'lsa true. Noto'g'ri sana — muddatsiz deb hisoblanadi */
+const isPromoExpired = (promo: PromoCode): boolean => {
+  if (!promo.expiresAt) return false;
+  const ts = new Date(promo.expiresAt).getTime();
+  return Number.isFinite(ts) && ts < Date.now();
+};
+
+/** Oy qo'shish: 31-yanvar + 1 oy => 28/29-fevral (3-mart emas) */
+const addMonthsClamped = (base: Date, monthsToAdd: number): Date => {
+  const d = new Date(base);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + monthsToAdd);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
+  return d;
+};
+
 export const INITIAL_PROMO_CODES: PromoCode[] = [
   {
     id: 'promo-welcome10',
@@ -565,10 +583,13 @@ export const useStore = create<StoreState>()(
           const addQty = typeof quantity === 'number' && quantity > 0 ? quantity : 1;
 
           if (existingIndex > -1) {
-            updatedCart = [...state.cart];
-            updatedCart[existingIndex].quantity += addQty;
-            updatedCart[existingIndex].selectedInstallmentMonths = months;
-            updatedCart[existingIndex].purchaseType = purchaseType;
+            // Mavjud elementni joyida o'zgartirmasdan yangi obyekt yaratamiz (aks holda
+            // selector'lar o'zgarishni sezmay, komponentlar qayta chizilmaydi)
+            updatedCart = state.cart.map((item, idx) =>
+              idx === existingIndex
+                ? { ...item, quantity: item.quantity + addQty, selectedInstallmentMonths: months, purchaseType }
+                : item
+            );
           } else {
             updatedCart = [
               ...state.cart,
@@ -727,7 +748,7 @@ export const useStore = create<StoreState>()(
           (p) => p.code.toUpperCase() === cleanCode && p.isActive
         );
 
-        if (!promo) {
+        if (!promo || isPromoExpired(promo)) {
           const msg = get().t('promoNotFoundToast');
           get().addToast(msg, 'error');
           return { success: false, message: msg };
@@ -735,7 +756,8 @@ export const useStore = create<StoreState>()(
 
         const total = get().getCartTotal();
         if (promo.minOrderAmount && total < promo.minOrderAmount) {
-          const msg = `${get().t('promoMinOrderToast')} ${promo.minOrderAmount.toLocaleString('uz-UZ')} so'm`;
+          const currency = get().language === 'ru' ? 'сум' : "so'm";
+          const msg = `${get().t('promoMinOrderToast')} ${promo.minOrderAmount.toLocaleString('uz-UZ')} ${currency}`;
           get().addToast(msg, 'warning');
           return { success: false, message: msg };
         }
@@ -783,6 +805,9 @@ export const useStore = create<StoreState>()(
         const { appliedPromoCode } = get();
         const total = get().getCartTotal();
         if (!appliedPromoCode || total <= 0) return 0;
+        // Promokod qo'llangandan keyin savat kamaytirilsa yoki muddati o'tsa — chegirma berilmaydi
+        if (appliedPromoCode.minOrderAmount && total < appliedPromoCode.minOrderAmount) return 0;
+        if (isPromoExpired(appliedPromoCode)) return 0;
 
         if (appliedPromoCode.discountType === 'percentage') {
           return Math.round(total * (appliedPromoCode.discountValue / 100));
@@ -961,8 +986,7 @@ export const useStore = create<StoreState>()(
           // Add real installment order to Admin Debtors schedule
           let updatedDebtors = state.debtorsList;
           if (order.paymentMode === 'installment') {
-            const nextPay = new Date();
-            nextPay.setMonth(nextPay.getMonth() + 1);
+            const nextPay = addMonthsClamped(new Date(), 1);
             const dueFormatted = nextPay.toLocaleDateString('ru-RU');
             const newDebtor: DebtorRecord = {
               id: `debt-${Date.now()}`,
@@ -1336,7 +1360,16 @@ export const useStore = create<StoreState>()(
           } catch (e) {}
         }
         signOutFromSupabase();
-        set({ user: null, activePage: 'home', appliedPromoCode: null });
+        const wasAdmin = Boolean(get().user?.isAdmin);
+        set({
+          user: null,
+          activePage: 'home',
+          appliedPromoCode: null,
+          useCashbackInCheckout: false,
+          // Admin serverdan barcha mijozlarning buyurtmalarini (PINFL, telefon, manzil) yuklaydi va ular
+          // localStorage'da saqlanadi — chiqishda ularni qurilmada qoldirmaslik kerak
+          ...(wasAdmin ? { orders: [] } : {}),
+        });
         get().addToast(
           get().language === 'ru' ? 'Вы вышли из системы' : 'Tizimdan chiqildi',
           'info'
@@ -1384,11 +1417,15 @@ export const useStore = create<StoreState>()(
         if (localUser) {
           const serverSession = await fetchServerSession();
           if (!serverSession) {
-            set({ user: null });
+            // Admin sessiyasi tugagan bo'lsa, qurilmada qolgan mijozlar buyurtmalarini ham tozalaymiz
+            set(localUser.isAdmin ? { user: null, orders: [] } : { user: null });
           } else {
             const isAdmin = serverSession.role === 'admin';
             if (Boolean(localUser.isAdmin) !== isAdmin || localUser.email?.toLowerCase() !== serverSession.email) {
-              set({ user: { ...localUser, email: serverSession.email, isAdmin, role: isAdmin ? 'admin' : 'user' } });
+              set({
+                user: { ...localUser, email: serverSession.email, isAdmin, role: isAdmin ? 'admin' : 'user' },
+                ...(localUser.isAdmin && !isAdmin ? { orders: [] } : {}),
+              });
             }
           }
         }
@@ -1436,8 +1473,11 @@ export const useStore = create<StoreState>()(
             // 5. Supabase Real-time o'rnatish
             setupSupabaseRealtime({
               onOrdersChange: async () => {
+                // Oddiy foydalanuvchi uchun server bo'sh ro'yxat qaytaradi — uning qurilmadagi
+                // buyurtmalarini o'chirib yubormaslik uchun faqat admin va bo'sh bo'lmagan javobda yangilaymiz
+                if (!get().user?.isAdmin) return;
                 const refreshedOrders = await fetchOrdersFromSupabase();
-                if (refreshedOrders) set({ orders: refreshedOrders });
+                if (refreshedOrders && refreshedOrders.length > 0) set({ orders: refreshedOrders });
               },
               onProductsChange: async () => {
                 const refreshedProducts = await fetchProductsFromSupabase();

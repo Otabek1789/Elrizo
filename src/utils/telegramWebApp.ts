@@ -17,6 +17,8 @@ declare global {
         setHeaderColor: (color: string) => void;
         setBackgroundColor: (color: string) => void;
         platform: string;
+        version?: string;
+        isVersionAtLeast?: (version: string) => boolean;
         initData: string;
         initDataUnsafe?: {
           query_id?: string;
@@ -97,6 +99,48 @@ export function initTelegramWebApp() {
   } catch (err) {
     console.warn("Telegram WebApp init warning:", err);
   }
+}
+
+/**
+ * showAlert/showConfirm faqat Telegram ichida va Bot API 6.2+ da ishlaydi.
+ * Oddiy brauzerda (skript yuklangan, lekin Telegram yo'q) ular "WebAppMethodUnsupported" xatosini tashlaydi.
+ */
+function canUseTgPopups(): boolean {
+  if (typeof window === 'undefined') return false;
+  const tg = window.Telegram?.WebApp;
+  if (!tg || !tg.initData) return false;
+  try {
+    return typeof tg.isVersionAtLeast === 'function' ? tg.isVersionAtLeast('6.2') : true;
+  } catch {
+    return false;
+  }
+}
+
+/** Telegram native alert; ishlamasa false qaytaradi (chaqiruvchi o'zi fallback ko'rsatadi) */
+export function tgAlert(message: string): boolean {
+  if (!canUseTgPopups()) return false;
+  try {
+    window.Telegram!.WebApp!.showAlert(message);
+    return true;
+  } catch {
+    // Masalan, boshqa popup ochiq bo'lsa "WebAppPopupOpened" xatosi
+    return false;
+  }
+}
+
+/** Telegram native tasdiqlash oynasi; Telegram tashqarisida window.confirm ishlatiladi */
+export function tgConfirm(message: string): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (canUseTgPopups()) {
+    return new Promise((resolve) => {
+      try {
+        window.Telegram!.WebApp!.showConfirm(message, (confirmed) => resolve(Boolean(confirmed)));
+      } catch {
+        resolve(window.confirm(message));
+      }
+    });
+  }
+  return Promise.resolve(window.confirm(message));
 }
 
 export function tgHaptic(type: 'light' | 'medium' | 'heavy' | 'success' | 'error' = 'light') {

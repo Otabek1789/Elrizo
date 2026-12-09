@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from '@/lib/navigation';
 import { 
   CreditCard, 
@@ -28,7 +28,7 @@ import {
   Scan
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { formatPrice, calculateMonthlyPaymentQuick, calculateInstallment } from '../utils/calculator';
+import { formatPrice, calculateMonthlyPaymentQuick, calculateInstallment, addMonthsToDate } from '../utils/calculator';
 import { PaymentMode, ScoringResult, Order, OrderItem } from '../types';
 import { useTranslation } from '../utils/translations';
 import { sendVerificationSms, sendOrderConfirmedSms } from '../lib/smsService';
@@ -37,6 +37,16 @@ import { UZBEKISTAN_REGIONS } from '../data/regions';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
 import { generatePaymentLink, openPaymentCheckout } from '../lib/paymentService';
 import { AddressMapModal } from '../components/AddressMapModal';
+
+// O'zbekiston mobil raqami: +998 XX XXX XX XX (12 raqam, 998 bilan boshlanadi) yoki 9 xonali mahalliy format
+const isValidUzPhone = (raw: string): boolean => {
+  const digits = (raw || '').replace(/\D/g, '');
+  return /^998\d{9}$/.test(digits) || /^\d{9}$/.test(digits);
+};
+// JShShIR (PINFL) — aynan 14 ta raqam
+const isValidPinfl = (raw: string): boolean => /^\d{14}$/.test((raw || '').trim());
+// Pasport / ID-karta: 2 ta lotin harfi + 7 ta raqam (masalan: AA 1234567)
+const isValidPassport = (raw: string): boolean => /^[A-Z]{2}\s?\d{7}$/i.test((raw || '').trim());
 
 export const Checkout: React.FC = () => {
   const navigate = useNavigate();
@@ -110,7 +120,8 @@ export const Checkout: React.FC = () => {
     pinfl: user?.passportOrPinfl || '',
     passportSeries: '',
     phone: user?.phone || '',
-    city: selectedCity ? `${selectedCity}` : 'Toshkent shahri',
+    // Qiymat UZBEKISTAN_REGIONS[].shortUz bilan mos bo'lishi kerak (aks holda select bo'sh ko'rinadi)
+    city: selectedCity ? `${selectedCity}` : 'Toshkent',
     address: '',
     deliveryNotes: '',
     cardNumber: '',
@@ -136,27 +147,48 @@ export const Checkout: React.FC = () => {
   const [isMyIdScanning, setIsMyIdScanning] = useState<boolean>(false);
   const [isMyIdVerified, setIsMyIdVerified] = useState<boolean>(false);
 
+  // Barcha simulyatsiya taymerlari (unmount yoki bekor qilishda tozalanadi)
+  const myIdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scoringTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const isPlacingOrderRef = useRef(false);
+
+  const stopMyIdScan = () => {
+    if (myIdIntervalRef.current) {
+      clearInterval(myIdIntervalRef.current);
+      myIdIntervalRef.current = null;
+    }
+  };
+
   const handleStartMyIdScan = () => {
+    if (myIdIntervalRef.current) return; // ikki marta bosilishdan himoya
     setIsMyIdScanning(true);
-    setMyIdScanProgress(15);
-    const interval = setInterval(() => {
-      setMyIdScanProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setIsMyIdScanning(false);
-          setIsMyIdVerified(true);
-          setIsMyIdModalOpen(false);
-          addToast(t('checkoutMyIdVerified'), 'success');
-          setFormData((p) => ({
-            ...p,
-            pinfl: p.pinfl || '31204984500012',
-          }));
-          return 100;
-        }
-        return prev + 25;
-      });
+    let progress = 15;
+    setMyIdScanProgress(progress);
+    // Side-effectlar setState updater ichida emas (StrictMode'da ikki marta chaqirilib, toast takrorlanardi)
+    myIdIntervalRef.current = setInterval(() => {
+      progress = Math.min(100, progress + 25);
+      setMyIdScanProgress(progress);
+      if (progress >= 100) {
+        stopMyIdScan();
+        setIsMyIdScanning(false);
+        setIsMyIdVerified(true);
+        setIsMyIdModalOpen(false);
+        addToast(t('checkoutMyIdVerified'), 'success');
+        setFormData((p) => ({
+          ...p,
+          pinfl: p.pinfl || '31204984500012',
+        }));
+      }
     }, 400);
   };
+
+  useEffect(() => {
+    return () => {
+      stopMyIdScan();
+      scoringTimersRef.current.forEach(clearTimeout);
+      scoringTimersRef.current = [];
+    };
+  }, []);
 
   // Skoring simulyatsiya holati
   const [isScoringChecking, setIsScoringChecking] = useState<boolean>(false);
@@ -184,6 +216,31 @@ export const Checkout: React.FC = () => {
     }
   }, []);
 
+  // MUHIM: barcha hook'lar quyidagi erta `return`dan OLDIN bo'lishi kerak (aks holda savat bo'shaganda
+  // "Rendered fewer hooks than expected" xatosi bilan sahifa yiqiladi).
+
+  // Agar kiritilgan telefon raqam avval ushbu promokoddan foydalangan bo'lsa, uni avtomatik bekor qilish
+  useEffect(() => {
+    if (appliedPromoCode && formData.phone) {
+      if (isPromoCodeUsedByUser(appliedPromoCode.code, formData.phone)) {
+        removePromoCode();
+        const msg = t('promoAlreadyUsedToast');
+        setPromoError(msg);
+        addToast(msg, 'warning');
+      }
+    }
+  }, [formData.phone, appliedPromoCode, isPromoCodeUsedByUser, removePromoCode, t, addToast]);
+
+  // Savat summasi promokodning minimal buyurtma summasidan kamaysa — promokodni bekor qilish
+  useEffect(() => {
+    const state = useStore.getState();
+    const promo = state.appliedPromoCode;
+    const currentTotal = state.getCartTotal();
+    if (promo?.minOrderAmount && currentTotal > 0 && currentTotal < promo.minOrderAmount) {
+      state.removePromoCode();
+    }
+  }, [totalAmount, appliedPromoCode]);
+
   // Agar savat bo'sh bo'lsa
   if (cart.length === 0 && currentStep !== 4) {
     return (
@@ -208,14 +265,46 @@ export const Checkout: React.FC = () => {
   // SMS yuborish (Haqiqiy provayder va avtomatik kod bilan)
   const handleProceedToOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName || !formData.pinfl || !formData.phone) {
+    if (isSendingSms) return;
+    if (!formData.fullName.trim() || !formData.pinfl.trim() || !formData.phone.trim() || !formData.address.trim()) {
       addToast(t('checkoutFillRequired'), 'warning');
+      return;
+    }
+    if (!isValidPinfl(formData.pinfl)) {
+      addToast(
+        language === 'ru' ? 'ПИНФЛ должен состоять ровно из 14 цифр' : "JShShIR (PINFL) aynan 14 ta raqamdan iborat bo'lishi kerak",
+        'warning'
+      );
+      return;
+    }
+    if (!isValidPassport(formData.passportSeries)) {
+      addToast(
+        language === 'ru' ? 'Введите серию и номер паспорта в формате AA 1234567' : 'Pasport seriya va raqamini AA 1234567 formatida kiriting',
+        'warning'
+      );
+      return;
+    }
+    if (!isValidUzPhone(formData.phone)) {
+      addToast(
+        language === 'ru' ? 'Введите корректный номер телефона: +998 XX XXX XX XX' : "To'g'ri telefon raqamini kiriting: +998 XX XXX XX XX",
+        'warning'
+      );
       return;
     }
 
     setIsSendingSms(true);
-    const smsRes = await sendVerificationSms(formData.phone);
-    setIsSendingSms(false);
+    let smsRes: Awaited<ReturnType<typeof sendVerificationSms>>;
+    try {
+      smsRes = await sendVerificationSms(formData.phone);
+    } catch {
+      addToast(
+        language === 'ru' ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.",
+        'error'
+      );
+      return;
+    } finally {
+      setIsSendingSms(false);
+    }
 
     setServerOtpCode(smsRes.code);
     setIsRealSmsDelivered(smsRes.isRealSmsSent);
@@ -238,9 +327,13 @@ export const Checkout: React.FC = () => {
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanOtp = formData.otpCode.trim();
-    if (cleanOtp !== serverOtpCode && cleanOtp !== '7777') {
+    // Haqiqiy SMS yuborilganda sinov kodi (7777) qabul qilinmaydi va xato xabarida kod oshkor qilinmaydi
+    const isAccepted = cleanOtp === serverOtpCode || (!isRealSmsDelivered && cleanOtp === '7777');
+    if (!isAccepted) {
       addToast(
-        language === 'ru' ? `Неверный код. Введите ${serverOtpCode}` : `Noto'g'ri SMS kod. Tasdiqlash kodi: ${serverOtpCode}`,
+        isRealSmsDelivered
+          ? (language === 'ru' ? 'Неверный код. Проверьте SMS и попробуйте снова.' : "Noto'g'ri SMS kod. SMS xabarni tekshirib, qayta kiriting.")
+          : (language === 'ru' ? `Неверный код. Введите ${serverOtpCode}` : `Noto'g'ri SMS kod. Tasdiqlash kodi: ${serverOtpCode}`),
         'error'
       );
       return;
@@ -251,18 +344,22 @@ export const Checkout: React.FC = () => {
 
   // 3-Bosqich: Skoring tekshirish (Simulyatsiya)
   const handleStartScoring = () => {
+    // Buyurtma ikki marta yaratilmasligi uchun
+    if (isScoringChecking || isPlacingOrderRef.current) return;
+    isPlacingOrderRef.current = true;
     setIsScoringChecking(true);
     setScoringProgressText(t('checkoutScoringStep1'));
 
-    setTimeout(() => {
+    scoringTimersRef.current.push(setTimeout(() => {
       setScoringProgressText(t('checkoutScoringStep2'));
-    }, 1300);
+    }, 1300));
 
-    setTimeout(() => {
+    scoringTimersRef.current.push(setTimeout(() => {
       setScoringProgressText(t('checkoutScoringStep3'));
-    }, 2600);
+    }, 2600));
 
-    setTimeout(() => {
+    scoringTimersRef.current.push(setTimeout(() => {
+      scoringTimersRef.current = [];
       setIsScoringChecking(false);
       const contractNumber = `ELR-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -300,21 +397,46 @@ export const Checkout: React.FC = () => {
           title: c.product.title,
           price: c.product.price,
           quantity: c.quantity,
-          monthlyPayment: calculateMonthlyPaymentQuick(c.product.price, selectedMonths),
+          monthlyPayment: calculateMonthlyPaymentQuick(c.product.price, selectedMonths, c.product?.hasZeroDown !== false),
         })),
       };
 
-      addOrder(newInstallmentOrder);
-      setCompletedOrder(newInstallmentOrder);
+      submitOrder(newInstallmentOrder);
       sendOrderConfirmedSms(formData.phone, contractNumber, finalTotal).catch(() => {});
 
       setCurrentStep(4);
       clearCart();
-    }, 3800);
+    }, 3800));
+  };
+
+  // Buyurtmani saqlash (async xatolik ushlanmagan promise bo'lib qolmasligi uchun)
+  const submitOrder = (order: Order) => {
+    Promise.resolve(addOrder(order)).catch((err) => {
+      console.error('addOrder error:', err);
+    });
+    setCompletedOrder(order);
+  };
+
+  // To'liq to'lov uchun majburiy maydonlarni tekshirish
+  const validateFullPaymentForm = (): boolean => {
+    if (!formData.fullName.trim() || !formData.phone.trim() || !formData.address.trim()) {
+      addToast(t('checkoutFillRequired'), 'warning');
+      return false;
+    }
+    if (!isValidUzPhone(formData.phone)) {
+      addToast(
+        language === 'ru' ? 'Введите корректный номер телефона: +998 XX XXX XX XX' : "To'g'ri telefon raqamini kiriting: +998 XX XXX XX XX",
+        'warning'
+      );
+      return false;
+    }
+    return true;
   };
 
   // To'liq naqd to'lash buyurtmasi
   const handleFullPaymentOrder = () => {
+    if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
+    isPlacingOrderRef.current = true;
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const newFullOrder: Order = {
       id: `ord-${Date.now()}`,
@@ -337,8 +459,7 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    addOrder(newFullOrder);
-    setCompletedOrder(newFullOrder);
+    submitOrder(newFullOrder);
 
     addToast(t('checkoutOrderSuccessToast'), 'success');
     setCurrentStep(4);
@@ -347,6 +468,8 @@ export const Checkout: React.FC = () => {
 
   // Click, Payme yoki Uzum Pay orqali haqiqiy to'lov
   const handleOnlinePaymentCheckout = (provider: 'click' | 'payme' | 'uzumpay') => {
+    if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
+    isPlacingOrderRef.current = true;
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const newFullOrder: Order = {
       id: `ord-${Date.now()}`,
@@ -369,8 +492,7 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    addOrder(newFullOrder);
-    setCompletedOrder(newFullOrder);
+    submitOrder(newFullOrder);
 
     const paymentLink = generatePaymentLink(provider, {
       orderId: newFullOrder.id,
@@ -407,7 +529,7 @@ export const Checkout: React.FC = () => {
     const orderItems: OrderItem[] = (completedOrder?.items && completedOrder.items.length > 0)
       ? completedOrder.items
       : [
-          { productId: 'item-0', title: 'Buyurtma tovarlari', price: contractTotal, quantity: 1 }
+          { productId: 'item-0', title: language === 'ru' ? 'Товары заказа' : 'Buyurtma tovarlari', price: contractTotal, quantity: 1 }
         ];
 
     generateAndPrintContract({
@@ -426,18 +548,6 @@ export const Checkout: React.FC = () => {
       items: orderItems,
     }, language);
   };
-
-  // Agar kiritilgan telefon raqam avval ushbu promokoddan foydalangan bo'lsa, uni avtomatik bekor qilish
-  useEffect(() => {
-    if (appliedPromoCode && formData.phone) {
-      if (isPromoCodeUsedByUser(appliedPromoCode.code, formData.phone)) {
-        removePromoCode();
-        const msg = t('promoAlreadyUsedToast');
-        setPromoError(msg);
-        addToast(msg, 'warning');
-      }
-    }
-  }, [formData.phone, appliedPromoCode, isPromoCodeUsedByUser, removePromoCode, t, addToast]);
 
   const handleApplyPromo = (codeToApply?: string) => {
     const code = (codeToApply || promoInput).trim();
@@ -491,7 +601,7 @@ export const Checkout: React.FC = () => {
               {t('checkoutSuccessTitle')}
             </h2>
             <p className="text-sm text-gray-600 dark:text-slate-300 mt-2">
-              {t('checkoutContractNumberLabel')} <strong className="text-uzum-primary dark:text-purple-400">{scoringResult?.contractNumber || 'ELR-748291'}</strong>
+              {t('checkoutContractNumberLabel')} <strong className="text-uzum-primary dark:text-purple-400">{completedOrder?.contractNumber || scoringResult?.contractNumber || '—'}</strong>
             </p>
           </div>
 
@@ -507,7 +617,7 @@ export const Checkout: React.FC = () => {
               </div>
               <div className="flex justify-between text-gray-700 dark:text-slate-300">
                 <span>{t('checkoutFirstPaymentDateLabel')}</span>
-                <strong className="text-gray-900 dark:text-white">15.11.2026</strong>
+                <strong className="text-gray-900 dark:text-white">{addMonthsToDate(completedOrder?.createdAt ? new Date(completedOrder.createdAt) : new Date(), 1)}</strong>
               </div>
               <div className="flex justify-between text-gray-700">
                 <span>{t('checkoutDeliveryAddressLabel')}</span>
@@ -537,7 +647,11 @@ export const Checkout: React.FC = () => {
             <div className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs text-left">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                <strong>Auto-debit faollashtirildi:</strong> Oylik to'lovlar har oy to'lov sanasida kartangizdan avtomatik yechiladi.
+                {language === 'ru' ? (
+                  <><strong>Автосписание включено:</strong> ежемесячные платежи будут автоматически списываться с вашей карты в дату платежа.</>
+                ) : (
+                  <><strong>Auto-debit faollashtirildi:</strong> Oylik to'lovlar har oy to'lov sanasida kartangizdan avtomatik yechiladi.</>
+                )}
               </span>
             </div>
           )}
@@ -550,14 +664,18 @@ export const Checkout: React.FC = () => {
                   <div className={`w-9 h-9 rounded-xl text-white font-black text-xs flex items-center justify-center shadow ${
                     selectedOnlineProvider === 'click' ? 'bg-blue-600' : 'bg-teal-500'
                   }`}>
-                    {selectedOnlineProvider === 'click' ? 'CLICK' : 'payme'}
+                    {selectedOnlineProvider === 'click' ? 'CLICK' : selectedOnlineProvider === 'uzumpay' ? 'UZUM' : 'payme'}
                   </div>
                   <div>
                     <div className="font-bold text-gray-900 dark:text-white capitalize text-sm">
-                      {selectedOnlineProvider === 'click' ? 'Click Up' : 'Payme'} to'lovi
+                      {language === 'ru' ? 'Оплата через ' : ''}
+                      {selectedOnlineProvider === 'click' ? 'Click Up' : selectedOnlineProvider === 'uzumpay' ? 'Uzum Pay' : 'Payme'}
+                      {language === 'ru' ? '' : " to'lovi"}
                     </div>
                     <div className="text-[11px] text-gray-500 dark:text-slate-400">
-                      {isPaymentSuccessUrl ? "Muvaffaqiyatli to'landi" : "Rasmiy to'lov shlyuzi orqali to'lov"}
+                      {isPaymentSuccessUrl
+                        ? (language === 'ru' ? 'Успешно оплачено' : "Muvaffaqiyatli to'landi")
+                        : (language === 'ru' ? 'Оплата через официальный платёжный шлюз' : "Rasmiy to'lov shlyuzi orqali to'lov")}
                     </div>
                   </div>
                 </div>
@@ -566,7 +684,9 @@ export const Checkout: React.FC = () => {
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300'
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300'
                 }`}>
-                  {isPaymentSuccessUrl ? '✓ TO\'LANGAN' : 'KUTILMOQDA'}
+                  {isPaymentSuccessUrl
+                    ? (language === 'ru' ? '✓ ОПЛАЧЕНО' : '✓ TO\'LANGAN')
+                    : (language === 'ru' ? 'ОЖИДАЕТСЯ' : 'KUTILMOQDA')}
                 </span>
               </div>
 
@@ -581,11 +701,19 @@ export const Checkout: React.FC = () => {
                         : 'bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-600 shadow-teal-500/25'
                     }`}
                   >
-                    <span>{selectedOnlineProvider.toUpperCase()} ilovasida to'lash ({formatPrice(finalTotal, true, language)})</span>
+                    {/* Savat tozalangani uchun summa yakunlangan buyurtmadan olinadi */}
+                    <span>
+                      {language === 'ru'
+                        ? `Оплатить в приложении ${selectedOnlineProvider.toUpperCase()}`
+                        : `${selectedOnlineProvider.toUpperCase()} ilovasida to'lash`}{' '}
+                      ({formatPrice(completedOrder?.totalPrice ?? finalTotal, true, language)})
+                    </span>
                     <ExternalLink className="w-4 h-4" />
                   </button>
                   <p className="text-[11px] text-gray-500 dark:text-slate-400 text-center">
-                    Agar to'lov sahifasi avtomatik ochilmagan bo'lsa, yuqoridagi tugmani bosing
+                    {language === 'ru'
+                      ? 'Если страница оплаты не открылась автоматически, нажмите кнопку выше'
+                      : "Agar to'lov sahifasi avtomatik ochilmagan bo'lsa, yuqoridagi tugmani bosing"}
                   </p>
                 </div>
               )}
@@ -630,6 +758,7 @@ export const Checkout: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPaymentMode('installment')}
+                disabled={isScoringChecking}
                 className={`py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
                   paymentMode === 'installment'
                     ? 'bg-uzum-primary text-white shadow-md shadow-purple-500/25'
@@ -646,6 +775,7 @@ export const Checkout: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPaymentMode('full')}
+                disabled={isScoringChecking}
                 className={`py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
                   paymentMode === 'full'
                     ? 'bg-uzum-primary text-white shadow-md shadow-purple-500/25'
@@ -817,7 +947,7 @@ export const Checkout: React.FC = () => {
                           options={UZBEKISTAN_REGIONS.map((r) => ({
                             value: r.shortUz,
                             label: language === 'ru' ? r.nameRu : r.nameUz,
-                            badge: r.popular ? 'Tezkor' : undefined,
+                            badge: r.popular ? (language === 'ru' ? 'Быстро' : 'Tezkor') : undefined,
                           }))}
                         />
                       </div>
@@ -902,10 +1032,12 @@ export const Checkout: React.FC = () => {
                       <input
                         type="text"
                         maxLength={4}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
                         autoFocus
                         value={formData.otpCode}
                         onChange={(e) => setFormData({ ...formData, otpCode: e.target.value })}
-                        placeholder={serverOtpCode}
+                        placeholder={isRealSmsDelivered ? '••••' : serverOtpCode}
                         className="w-44 mx-auto text-center tracking-[12px] text-2xl font-black py-2.5 rounded-xl border-2 border-uzum-primary bg-white dark:bg-slate-900 text-gray-900 dark:text-white focus:ring-4 focus:ring-purple-100 dark:focus:ring-purple-900 outline-none"
                       />
                       <div className="text-xs font-semibold text-purple-700 dark:text-purple-300 mt-2 flex items-center justify-center gap-1.5">
@@ -924,9 +1056,20 @@ export const Checkout: React.FC = () => {
                           type="button"
                           disabled={isSendingSms}
                           onClick={async () => {
+                            if (isSendingSms) return;
                             setIsSendingSms(true);
-                            const smsRes = await sendVerificationSms(formData.phone);
-                            setIsSendingSms(false);
+                            let smsRes: Awaited<ReturnType<typeof sendVerificationSms>>;
+                            try {
+                              smsRes = await sendVerificationSms(formData.phone);
+                            } catch {
+                              addToast(
+                                language === 'ru' ? 'Не удалось отправить SMS. Попробуйте ещё раз.' : "SMS yuborib bo'lmadi. Qayta urinib ko'ring.",
+                                'error'
+                              );
+                              return;
+                            } finally {
+                              setIsSendingSms(false);
+                            }
                             setServerOtpCode(smsRes.code);
                             setIsRealSmsDelivered(smsRes.isRealSmsSent);
                             if (smsRes.isRealSmsSent) {
@@ -1314,7 +1457,7 @@ export const Checkout: React.FC = () => {
                     <div className="text-gray-400 dark:text-slate-500 mt-0.5">{item.quantity} x {formatPrice(item.product.price, true, language)}</div>
                     {paymentMode === 'installment' && (
                       <div className="text-[11px] text-uzum-primary dark:text-purple-400 font-bold">
-                        {formatPrice(calculateMonthlyPaymentQuick(item.product.price, selectedMonths), true, language)}{t('perMonth')}
+                        {formatPrice(calculateMonthlyPaymentQuick(item.product.price, selectedMonths, item.product?.hasZeroDown !== false), true, language)}{t('perMonth')}
                       </div>
                     )}
                   </div>
@@ -1511,7 +1654,8 @@ export const Checkout: React.FC = () => {
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-5 shadow-2xl relative animate-in zoom-in-95">
             <button
               type="button"
-              onClick={() => { setIsMyIdModalOpen(false); setIsMyIdScanning(false); }}
+              onClick={() => { stopMyIdScan(); setIsMyIdModalOpen(false); setIsMyIdScanning(false); setMyIdScanProgress(0); }}
+              aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
               className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-700 rounded-full cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -1522,7 +1666,7 @@ export const Checkout: React.FC = () => {
                 MyID Liveness Check
               </span>
               <h3 className="text-lg font-bold text-gray-900 mt-2">{t('checkoutMyIdTitle')}</h3>
-              <p className="text-xs text-gray-500 mt-1">Yuzingizni belgilangan oval doira ichida tuting</p>
+              <p className="text-xs text-gray-500 mt-1">{language === 'ru' ? 'Держите лицо внутри отмеченного овала' : 'Yuzingizni belgilangan oval doira ichida tuting'}</p>
             </div>
 
             {/* Simulyatsiya qilingan kamera oynasi */}
@@ -1539,7 +1683,7 @@ export const Checkout: React.FC = () => {
               ) : (
                 <div className="text-center space-y-2 text-gray-400">
                   <UserCheck className="w-16 h-16 mx-auto text-blue-400 animate-pulse" />
-                  <span className="text-[11px] text-gray-500 block">Kameraga qarang</span>
+                  <span className="text-[11px] text-gray-500 block">{language === 'ru' ? 'Смотрите в камеру' : 'Kameraga qarang'}</span>
                 </div>
               )}
             </div>
@@ -1559,7 +1703,7 @@ export const Checkout: React.FC = () => {
                 ) : (
                   <>
                     <Scan className="w-4 h-4" />
-                    <span>Skanerlashni boshlash</span>
+                    <span>{language === 'ru' ? 'Начать сканирование' : 'Skanerlashni boshlash'}</span>
                   </>
                 )}
               </button>

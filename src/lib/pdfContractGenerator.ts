@@ -6,20 +6,43 @@
 import { Order } from '../types';
 import { formatPrice } from '../utils/calculator';
 
+// Buyurtma maydonlari (ism, manzil, tovar nomi) mijoz tomonidan kiritiladi va yangi oynaga
+// document.write orqali yoziladi. Bu oyna sayt bilan bir xil origin'da ishlaydi, shuning uchun
+// ekranlanmagan HTML admin sessiyasida XSS'ga olib keladi.
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// 31-yanvar + 1 oy => 3-mart bo'lib ketmasligi uchun kunni oy oxiriga qisqartirish
+const addMonthsClamped = (base: Date, monthsToAdd: number): Date => {
+  const d = new Date(base);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + monthsToAdd);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
+  return d;
+};
+
 export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz') => {
   const isRu = lang === 'ru';
-  const contractNumber = order.contractNumber || `ELR-${Date.now().toString().slice(-6)}`;
-  const dateStr = new Date(order.createdAt || Date.now()).toLocaleDateString(isRu ? 'ru-RU' : 'uz-UZ');
+  const contractNumber = escapeHtml(order.contractNumber || `ELR-${Date.now().toString().slice(-6)}`);
+  const parsedCreated = new Date(order.createdAt || Date.now());
+  const startDate = Number.isNaN(parsedCreated.getTime()) ? new Date() : parsedCreated;
+  const dateStr = startDate.toLocaleDateString(isRu ? 'ru-RU' : 'uz-UZ');
   const months = order.installmentMonths || 12;
   const monthlyAmount = order.monthlyPayment || Math.round(order.totalPrice / months);
+  const customerName = escapeHtml(order.customerName || (isRu ? 'Клиент' : 'Mijoz'));
 
   // Generate schedule rows
   let scheduleRowsHtml = '';
-  const startDate = new Date(order.createdAt || Date.now());
-  
+
   for (let i = 1; i <= months; i++) {
-    const payDate = new Date(startDate);
-    payDate.setMonth(payDate.getMonth() + i);
+    const payDate = addMonthsClamped(startDate, i);
     const dateFormatted = payDate.toLocaleDateString(isRu ? 'ru-RU' : 'uz-UZ');
     const remaining = Math.max(0, order.totalPrice - (monthlyAmount * i));
 
@@ -40,9 +63,9 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
     itemsHtml += `
       <tr style="border-bottom: 1px solid #e2e8f0; font-size: 12px;">
         <td style="padding: 8px; text-align: center;">${idx + 1}</td>
-        <td style="padding: 8px; font-weight: 600;">${item.title}</td>
-        <td style="padding: 8px; text-align: center;">${item.quantity} ${isRu ? 'шт' : 'dona'}</td>
-        <td style="padding: 8px; text-align: right; font-weight: bold;">${formatPrice(item.price, true, lang)}</td>
+        <td style="padding: 8px; font-weight: 600;">${escapeHtml(item.title)}</td>
+        <td style="padding: 8px; text-align: center;">${escapeHtml(item.quantity)} ${isRu ? 'шт' : 'dona'}</td>
+        <td style="padding: 8px; text-align: right; font-weight: bold;">${formatPrice((Number(item.price) || 0) * (Number(item.quantity) || 1), true, lang)}</td>
       </tr>
     `;
   });
@@ -186,10 +209,10 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
             </td>
             <td style="width: 50%; vertical-align: top;">
               <strong>${isRu ? 'ПОКУПАТЕЛЬ:' : 'XARIDOR:'}</strong><br>
-              ${isRu ? 'Ф.И.О:' : 'F.I.Sh:'} <b>${order.customerName || (isRu ? 'Клиент' : 'Mijoz')}</b><br>
-              ${isRu ? 'ПИНФЛ:' : 'JShShIR (PINFL):'} <b>${order.pinfl || '-'}</b><br>
-              ${isRu ? 'Телефон:' : 'Telefon:'} <b>${order.customerPhone || '-'}</b><br>
-              ${isRu ? 'Адрес:' : 'Manzil:'} <b>${order.deliveryAddress || (isRu ? 'Узбекистан' : "O'zbekiston")}</b>
+              ${isRu ? 'Ф.И.О:' : 'F.I.Sh:'} <b>${customerName}</b><br>
+              ${isRu ? 'ПИНФЛ:' : 'JShShIR (PINFL):'} <b>${escapeHtml(order.pinfl || '-')}</b><br>
+              ${isRu ? 'Телефон:' : 'Telefon:'} <b>${escapeHtml(order.customerPhone || '-')}</b><br>
+              ${isRu ? 'Адрес:' : 'Manzil:'} <b>${escapeHtml(order.deliveryAddress || (isRu ? 'Узбекистан' : "O'zbekiston"))}</b>
             </td>
           </tr>
         </table>
@@ -209,7 +232,7 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
           ${itemsHtml || `
             <tr>
               <td style="padding: 8px; text-align: center;">1</td>
-              <td style="padding: 8px; font-weight: 600;">iPhone 16 Pro Max 256GB Titanium</td>
+              <td style="padding: 8px; font-weight: 600;">${isRu ? 'Товары по заказу' : 'Buyurtma tovarlari'}</td>
               <td style="padding: 8px; text-align: center;">1 ${isRu ? 'шт' : 'dona'}</td>
               <td style="padding: 8px; text-align: right; font-weight: bold;">${formatPrice(order.totalPrice, true, lang)}</td>
             </tr>
@@ -253,7 +276,7 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
 
         <div>
           <p><strong>${isRu ? 'Покупатель:' : 'Xaridor:'}</strong></p>
-          <p style="margin-top: 30px;">${isRu ? 'Подпись:' : 'Imzo:'} ________________ / ${order.customerName || (isRu ? 'Клиент' : 'Mijoz')} /</p>
+          <p style="margin-top: 30px;">${isRu ? 'Подпись:' : 'Imzo:'} ________________ / ${customerName} /</p>
         </div>
       </div>
 

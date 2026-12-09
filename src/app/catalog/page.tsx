@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { CatalogPage } from '@/views/CatalogPage';
 
 export const metadata: Metadata = {
-  title: "Mahsulotlar katalogi — 0-0-12 Halol Nasiya | ELRIZO",
+  title: { absolute: "Mahsulotlar katalogi — 0-0-12 Halol Nasiya | ELRIZO" },
   description: "ELRIZO do'konining to'liq mahsulotlar katalogi: smartfonlar, maishiy texnika, noutbuklar, televizorlar va barcha tovarlar 0-0-12 halol nasiyaga.",
   openGraph: {
     title: "Mahsulotlar katalogi | ELRIZO Nasiya Savdo",

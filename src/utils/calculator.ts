@@ -23,7 +23,7 @@ export const getInstallmentPlans = (lang: string = 'uz', hasZeroDown: boolean = 
     return [
       { months: 3, markupPercent: 0, label: `3 ${monthWord} (${noMarkupWord})`, isZeroPercent: true },
       { months: 6, markupPercent: 0, label: `6 ${monthWord} (${noMarkupWord})`, isZeroPercent: true },
-      { months: 12, markupPercent: 0, label: `12 ${monthWord} (0-0-12 Halol)`, isZeroPercent: true },
+      { months: 12, markupPercent: 0, label: `12 ${monthWord} (${lang === 'ru' ? '0-0-12 Халяль' : '0-0-12 Halol'})`, isZeroPercent: true },
       { months: 24, markupPercent: 0, label: `24 ${monthWord} (${noMarkupWord})`, isZeroPercent: true },
     ];
   }
@@ -135,7 +135,8 @@ export const calculateInstallment = (
 
   for (let i = 1; i <= safeMonths; i++) {
     const isLastMonth = i === safeMonths;
-    const actualMonthlyPayment = isLastMonth ? currentBalance : monthlyPayment;
+    // Yaxlitlash tufayli umumiy qarzdan ortiq undirilmasligi uchun qoldiq bilan cheklanadi
+    const actualMonthlyPayment = isLastMonth ? currentBalance : Math.min(monthlyPayment, currentBalance);
     const dueDate = addMonthsToDate(startDate, i);
 
     // Asosiy qarz va ustamani har bir oyga aniq taqsimlash (tayinli qoldiqsiz)

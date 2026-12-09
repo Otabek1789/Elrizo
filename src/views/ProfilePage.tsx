@@ -147,7 +147,15 @@ export const ProfilePage: React.FC = () => {
   const [newCardExpiry, setNewCardExpiry] = useState('');
   const [newCardHolder, setNewCardHolder] = useState(user?.fullName || '');
   const [isCopiedRef, setIsCopiedRef] = useState(false);
+  // Persist qilingan user faqat brauzerda mavjud: SSR bilan mos kelishi uchun mountdan keyin render qilamiz
+  const [mounted, setMounted] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Formani faqat boshqa foydalanuvchi kirganda (yoki user yuklanganda) qayta to'ldiramiz.
+  // Avval [user] ga bog'langan edi: avatar saqlanganda saqlanmagan ism/telefon tahrirlari o'chib ketardi.
   useEffect(() => {
     if (user) {
       setFullName(user.fullName || '');
@@ -156,8 +164,26 @@ export const ProfilePage: React.FC = () => {
       setCity(user.city || 'Toshkent');
       setPassportOrPinfl(user.passportOrPinfl || '');
       setAvatarUrl(user.avatarUrl || '');
+      setNewCardHolder(user.fullName || '');
     }
-  }, [user]);
+  }, [user?.id, user?.email]);
+
+  const dateLocale = language === 'ru' ? 'ru-RU' : 'uz-UZ';
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case 'pending': return language === 'ru' ? 'В ожидании' : 'Kutilmoqda';
+      case 'scoring_approved': return t('authStatusApproved');
+      case 'processing': return language === 'ru' ? 'В обработке' : 'Jarayonda';
+      case 'delivered': return language === 'ru' ? 'Доставлен' : 'Yetkazildi';
+      case 'paid': return language === 'ru' ? 'Оплачен' : "To'langan";
+      case 'cancelled': return language === 'ru' ? 'Отменён' : 'Bekor qilingan';
+      default: return status;
+    }
+  };
+
+  if (!mounted) {
+    return <div className="min-h-[70vh]" />;
+  }
 
   // Agar foydalanuvchi tizimga kirmagan bo'lsa, login sahifasiga yo'naltirish
   if (!user) {
@@ -193,12 +219,34 @@ export const ProfilePage: React.FC = () => {
 
   const handleSaveProfile = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!fullName.trim()) return;
+    if (!fullName.trim()) {
+      addToast(language === 'ru' ? 'Введите имя и фамилию' : 'Ism-familiyangizni kiriting', 'warning');
+      return;
+    }
+
+    // Telefon ixtiyoriy, lekin kiritilgan bo'lsa +998 XX XXX XX XX formatida bo'lishi shart
+    const phoneDigits = phone.replace(/\D/g, '');
+    let normalizedPhone = phone.trim();
+    if (phoneDigits && phoneDigits !== '998') {
+      if (!/^998\d{9}$/.test(phoneDigits)) {
+        addToast(
+          language === 'ru'
+            ? 'Введите номер телефона в формате +998 XX XXX XX XX'
+            : "Telefon raqamini +998 XX XXX XX XX formatida kiriting",
+          'warning'
+        );
+        return;
+      }
+      normalizedPhone = `+998 ${phoneDigits.slice(3, 5)} ${phoneDigits.slice(5, 8)} ${phoneDigits.slice(8, 10)} ${phoneDigits.slice(10, 12)}`;
+      setPhone(normalizedPhone);
+    } else {
+      normalizedPhone = '';
+    }
 
     setIsSaving(true);
     updateUserProfile({
       fullName: fullName.trim(),
-      phone: phone.trim(),
+      phone: normalizedPhone,
       address: address.trim(),
       city,
       passportOrPinfl: passportOrPinfl.trim(),
@@ -215,8 +263,14 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (file) {
+      if (!file.type.startsWith('image/')) {
+        addToast(language === 'ru' ? 'Выберите файл изображения' : 'Iltimos, rasm faylini tanlang', 'warning');
+        input.value = '';
+        return;
+      }
       try {
         const compressedBase64 = await compressImage(file);
         setAvatarUrl(compressedBase64);
@@ -226,6 +280,10 @@ export const ProfilePage: React.FC = () => {
         setTimeout(() => setSaveSuccess(false), 3000);
       } catch (err) {
         console.error("Image upload compression error:", err);
+        addToast(language === 'ru' ? 'Не удалось загрузить изображение' : "Rasmni yuklab bo'lmadi", 'error');
+      } finally {
+        // Xuddi shu faylni qayta tanlash mumkin bo'lishi uchun
+        input.value = '';
       }
     }
   };
@@ -276,7 +334,7 @@ export const ProfilePage: React.FC = () => {
                 )}
               </div>
               {user.isAdmin && (
-                <div className="absolute -top-2 -left-2 bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 p-1.5 rounded-xl shadow-md border-2 border-white dark:border-slate-800" title="Bosh Administrator">
+                <div className="absolute -top-2 -left-2 bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 p-1.5 rounded-xl shadow-md border-2 border-white dark:border-slate-800" title={t('loginAdminRole')}>
                   <Crown className="w-4 h-4" />
                 </div>
               )}
@@ -287,7 +345,7 @@ export const ProfilePage: React.FC = () => {
                   onClick={handleRemoveAvatar}
                   className="absolute -bottom-2 -left-2 p-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white shadow-lg transition-transform hover:scale-110 flex items-center justify-center cursor-pointer border-2 border-white dark:border-slate-800"
                   title={language === 'ru' ? 'Удалить фото профиля' : "Profil rasmini o'chirish"}
-                  aria-label="Profil rasmini o'chirish"
+                  aria-label={language === 'ru' ? 'Удалить фото профиля' : "Profil rasmini o'chirish"}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -298,6 +356,7 @@ export const ProfilePage: React.FC = () => {
                 onClick={() => setShowAvatarModal(true)}
                 className="absolute -bottom-2 -right-2 p-2.5 rounded-2xl bg-uzum-primary hover:bg-[#520080] text-white shadow-lg transition-transform hover:scale-110 flex items-center justify-center cursor-pointer"
                 title={t('profileChangePhoto')}
+                aria-label={t('profileChangePhoto')}
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -431,11 +490,11 @@ export const ProfilePage: React.FC = () => {
         </div>
 
         {/* 3. TABS: SHAXSIY MA'LUMOTLAR / BUYURTMALAR */}
-        <div className="flex items-center gap-2 border-b border-gray-200 dark:border-slate-700">
+        <div className="flex items-center gap-2 border-b border-gray-200 dark:border-slate-700 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab('info')}
-            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 ${
+            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activeTab === 'info'
                 ? 'border-uzum-primary text-uzum-primary dark:border-purple-400 dark:text-purple-300'
                 : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
@@ -448,7 +507,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 ${
+            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activeTab === 'orders'
                 ? 'border-uzum-primary text-uzum-primary dark:border-purple-400 dark:text-purple-300'
                 : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
@@ -461,7 +520,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('cards')}
-            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 ${
+            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activeTab === 'cards'
                 ? 'border-uzum-primary text-uzum-primary dark:border-purple-400 dark:text-purple-300'
                 : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
@@ -474,7 +533,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('referral')}
-            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 ${
+            className={`pb-3 px-4 text-xs font-black transition-all border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activeTab === 'referral'
                 ? 'border-uzum-primary text-uzum-primary dark:border-purple-400 dark:text-purple-300'
                 : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
@@ -713,11 +772,15 @@ export const ProfilePage: React.FC = () => {
                   {/* Test buyurtmalarni tozalash tugmasi (Admin yoki foydalanuvchi uchun) */}
                   <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800">
                     <span className="text-xs text-gray-500 dark:text-slate-400">
-                      {language === 'ru' ? 'Всего заказов:' : 'Jami buyurtmalar:'} <strong className="text-gray-900 dark:text-white">{orders.length} ta</strong>
+                      {language === 'ru' ? 'Всего заказов:' : 'Jami buyurtmalar:'} <strong className="text-gray-900 dark:text-white">{orders.length} {language === 'ru' ? 'шт.' : 'ta'}</strong>
                     </span>
                     <button
                       type="button"
-                      onClick={() => clearAllOrders()}
+                      onClick={() => {
+                        if (window.confirm(language === 'ru' ? 'Очистить всю историю заказов?' : "Barcha buyurtmalar tarixini o'chirasizmi?")) {
+                          clearAllOrders();
+                        }
+                      }}
                       className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[11px] font-bold transition-colors flex items-center gap-1.5 cursor-pointer border border-rose-200/50 dark:border-rose-900/30"
                       title={language === 'ru' ? 'Очистить историю заказов' : 'Barcha test buyurtmalarni o\'chirish'}
                     >
@@ -739,11 +802,14 @@ export const ProfilePage: React.FC = () => {
                                 {orderCode}
                               </span>
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                                {ord.status}
+                                {getStatusLabel(ord.status)}
                               </span>
                             </div>
                             <div className="text-gray-500 dark:text-slate-400">
-                              {new Date(ord.createdAt).toLocaleDateString()} • {ord.installmentMonths || 12} {t('monthsUnit')}
+                              {ord.createdAt && !isNaN(new Date(ord.createdAt).getTime())
+                                ? new Date(ord.createdAt).toLocaleDateString(dateLocale)
+                                : '—'}{' '}
+                              • {ord.paymentMode === 'full' ? t('authFullPaymentLabel') : `${ord.installmentMonths || 12} ${t('monthsUnit')}`}
                             </div>
                           </div>
 
@@ -752,9 +818,11 @@ export const ProfilePage: React.FC = () => {
                               <span className="text-sm font-black text-amber-600 dark:text-amber-400 block">
                                 {formatPrice(ord.totalPrice, true, language)}
                               </span>
-                              <span className="text-[11px] text-gray-500 dark:text-slate-400">
-                                {formatPrice(ord.monthlyPayment || Math.round(ord.totalPrice / 12), true, language)} {t('profilePerMonth')}
-                              </span>
+                              {ord.paymentMode !== 'full' && (
+                                <span className="text-[11px] text-gray-500 dark:text-slate-400">
+                                  {formatPrice(ord.monthlyPayment || Math.round(ord.totalPrice / (ord.installmentMonths || 12)), true, language)} {t('profilePerMonth')}
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -854,7 +922,8 @@ export const ProfilePage: React.FC = () => {
                           type="button"
                           onClick={() => removeUserCard(c.id)}
                           className="text-white/60 hover:text-rose-400 p-1 cursor-pointer transition-colors"
-                          title="Kartani o'chirish"
+                          title={language === 'ru' ? 'Удалить карту' : "Kartani o'chirish"}
+                          aria-label={language === 'ru' ? 'Удалить карту' : "Kartani o'chirish"}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -875,6 +944,9 @@ export const ProfilePage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => toggleCardAutoDebit(c.id)}
+                            role="switch"
+                            aria-checked={!!c.isAutoDebitEnabled}
+                            aria-label="Auto-debit"
                             className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${
                               c.isAutoDebitEnabled ? 'bg-emerald-500' : 'bg-white/20'
                             }`}
@@ -981,12 +1053,16 @@ export const ProfilePage: React.FC = () => {
                   />
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const link = `https://elrizonasiya.vercel.app/?ref=${user?.id?.slice(0, 8) || 'ELR-7829'}`;
-                      navigator.clipboard.writeText(link);
-                      setIsCopiedRef(true);
-                      addToast(t('profileReferralLinkCopied'), 'success');
-                      setTimeout(() => setIsCopiedRef(false), 3000);
+                      try {
+                        await navigator.clipboard.writeText(link);
+                        setIsCopiedRef(true);
+                        addToast(t('profileReferralLinkCopied'), 'success');
+                        setTimeout(() => setIsCopiedRef(false), 3000);
+                      } catch {
+                        addToast(language === 'ru' ? 'Не удалось скопировать ссылку' : "Havolani nusxalab bo'lmadi", 'error');
+                      }
                     }}
                     className="px-5 py-3 bg-gray-900 hover:bg-black text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow"
                   >
@@ -1045,8 +1121,10 @@ export const ProfilePage: React.FC = () => {
       {/* 5. RASM VA AVATARNI TANLASH POPUP MODALI */}
       <AnimatePresence>
         {showAvatarModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
             <motion.div
+              role="dialog"
+              aria-modal="true"
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9 }}
@@ -1058,8 +1136,10 @@ export const ProfilePage: React.FC = () => {
                   <span>{t('profileSelectAvatar')}</span>
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setShowAvatarModal(false)}
                   className="p-1 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                  aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 >
                   ✕
                 </button>
@@ -1154,8 +1234,10 @@ export const ProfilePage: React.FC = () => {
       {/* Yangi bank kartasini ulash modali */}
       <AnimatePresence>
         {showAddCardModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
             <motion.div
+              role="dialog"
+              aria-modal="true"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1170,6 +1252,7 @@ export const ProfilePage: React.FC = () => {
                   type="button"
                   onClick={() => setShowAddCardModal(false)}
                   className="p-1 rounded-full text-gray-400 hover:text-gray-700 cursor-pointer"
+                  aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 >
                   ✕
                 </button>
@@ -1177,7 +1260,7 @@ export const ProfilePage: React.FC = () => {
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Karta raqami (16 xonali):</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">{language === 'ru' ? 'Номер карты (16 цифр):' : 'Karta raqami (16 xonali):'}</label>
                   <input
                     type="text"
                     maxLength={19}
@@ -1190,7 +1273,7 @@ export const ProfilePage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-bold text-gray-700 block mb-1">Amal qilish muddati:</label>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">{language === 'ru' ? 'Срок действия:' : 'Amal qilish muddati:'}</label>
                     <input
                       type="text"
                       maxLength={5}
@@ -1201,10 +1284,10 @@ export const ProfilePage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-gray-700 block mb-1">Karta egasi:</label>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">{language === 'ru' ? 'Владелец карты:' : 'Karta egasi:'}</label>
                     <input
                       type="text"
-                      placeholder="ISM FAMILYA"
+                      placeholder={language === 'ru' ? 'ИМЯ ФАМИЛИЯ' : 'ISM FAMILYA'}
                       value={newCardHolder}
                       onChange={(e) => setNewCardHolder(e.target.value)}
                       className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold uppercase outline-none focus:border-uzum-primary"
@@ -1215,17 +1298,29 @@ export const ProfilePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (newCardNumber.length < 16) {
-                      addToast("Iltimos, to'liq 16 xonali karta raqamini kiriting", 'warning');
+                    const cleanNum = newCardNumber.replace(/\D/g, '');
+                    if (cleanNum.length !== 16) {
+                      addToast(
+                        language === 'ru'
+                          ? 'Пожалуйста, введите полный 16-значный номер карты'
+                          : "Iltimos, to'liq 16 xonali karta raqamini kiriting",
+                        'warning'
+                      );
                       return;
                     }
-                    const isUzcard = newCardNumber.startsWith('8600');
-                    const cleanNum = newCardNumber.replace(/\s/g, '');
+                    if (newCardExpiry && !/^(0[1-9]|1[0-2])\/\d{2}$/.test(newCardExpiry.trim())) {
+                      addToast(
+                        language === 'ru' ? 'Срок действия в формате MM/YY' : "Amal qilish muddatini MM/YY formatida kiriting",
+                        'warning'
+                      );
+                      return;
+                    }
+                    const isUzcard = cleanNum.startsWith('8600');
                     const masked = `${cleanNum.slice(0, 4)} •••• •••• ${cleanNum.slice(-4)}`;
                     addUserCard({
                       cardNumber: masked,
                       cardHolder: newCardHolder || (user?.fullName?.toUpperCase() || 'MIJOZ'),
-                      expiryDate: newCardExpiry || '12/28',
+                      expiryDate: newCardExpiry.trim() || '12/28',
                       cardType: isUzcard ? 'uzcard' : 'humo',
                       isAutoDebitEnabled: true,
                       isDefault: false,
@@ -1237,7 +1332,7 @@ export const ProfilePage: React.FC = () => {
                   }}
                   className="w-full py-3 bg-uzum-primary hover:bg-uzum-hover text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer mt-2"
                 >
-                  Kartani saqlash va ulash
+                  {language === 'ru' ? 'Сохранить и привязать карту' : 'Kartani saqlash va ulash'}
                 </button>
               </div>
             </motion.div>

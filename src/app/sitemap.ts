@@ -43,10 +43,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
   ];
 
-  // Kategoriya sahifalari
+  // Kategoriya sahifalari (sayt ichidagi havolalar bilan bir xil — slug orqali)
   CATEGORIES.forEach((cat) => {
     routes.push({
-      url: `${BASE_URL}/catalog?category=${cat.id}`,
+      url: `${BASE_URL}/catalog?category=${encodeURIComponent(cat.slug)}`,
       lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 0.8,

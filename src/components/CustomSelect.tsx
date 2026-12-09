@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, Check } from 'lucide-react';
+import { useStore } from '../store/useStore';
 
 export interface SelectOption<T = string | number> {
   value: T;
@@ -28,7 +29,7 @@ export function CustomSelect<T = string | number>({
   options,
   value,
   onChange,
-  placeholder = 'Tanlang...',
+  placeholder,
   label,
   size = 'md',
   className = '',
@@ -37,6 +38,8 @@ export function CustomSelect<T = string | number>({
   disabled = false,
 }: CustomSelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
+  const language = useStore((s) => s.language);
+  const placeholderText = placeholder ?? (language === 'ru' ? 'Выберите...' : 'Tanlang...');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((opt) => opt.value === value);
@@ -87,6 +90,8 @@ export function CustomSelect<T = string | number>({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
         className={`w-full flex items-center justify-between gap-2 border bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700 hover:border-purple-400 dark:hover:border-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-500/20 shadow-xs transition-all ${
           sizeClasses[size]
         } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'} ${buttonClassName}`}
@@ -96,7 +101,7 @@ export function CustomSelect<T = string | number>({
             <span className="shrink-0">{selectedOption.icon}</span>
           )}
           <span className="font-semibold truncate">
-            {selectedOption ? selectedOption.label : placeholder}
+            {selectedOption ? selectedOption.label : placeholderText}
           </span>
           {selectedOption?.badge && (
             <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-purple-100 dark:bg-purple-900/60 text-uzum-primary dark:text-purple-300">

@@ -31,10 +31,11 @@ export const MobileBottomNav: React.FC = () => {
   const favoritesCount = favorites.length;
 
   const currentPath = location.pathname;
+  const isCatalogPath = currentPath.startsWith('/catalog') || currentPath.startsWith('/products');
 
   return (
     <nav 
-      aria-label="Mobil pastki navigatsiya"
+      aria-label={language === 'ru' ? 'Нижняя мобильная навигация' : 'Mobil pastki navigatsiya'}
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-gray-200 dark:border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1.5 transition-colors"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' }}
     >
@@ -72,8 +73,8 @@ export const MobileBottomNav: React.FC = () => {
           }`}
         >
           <div className="relative">
-            <LayoutGrid className={`w-5 h-5 ${currentPath.startsWith('/catalog') ? 'stroke-[2.5]' : 'stroke-2'}`} />
-            {currentPath.startsWith('/catalog') && (
+            <LayoutGrid className={`w-5 h-5 ${isCatalogPath ? 'stroke-[2.5]' : 'stroke-2'}`} />
+            {isCatalogPath && (
               <motion.div 
                 layoutId="bottomNavIndicator"
                 className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-uzum-primary dark:bg-purple-400"

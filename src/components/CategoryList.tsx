@@ -24,7 +24,15 @@ export const CategoryList: React.FC<CategoryListProps> = ({ onSelectCategory }) 
             return (
               <div
                 key={cat.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectCategory(cat.slug)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectCategory(cat.slug);
+                  }
+                }}
                 className={`group flex flex-col items-center text-center p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-800 border cursor-pointer transition-all duration-300 ${
                   isSelected
                     ? 'border-uzum-primary dark:border-purple-500 bg-purple-50/60 dark:bg-purple-950/40 shadow-md ring-2 ring-purple-200 dark:ring-purple-900'

@@ -63,6 +63,21 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
     return calculateInstallment(product.price, selectedMonths, downPaymentAmount, new Date(), isZeroDownProduct);
   }, [product.price, selectedMonths, downPaymentAmount, isZeroDownProduct]);
 
+  // Modal holatida: Escape bilan yopish va fon scrollini bloklash
+  useEffect(() => {
+    if (!isModal) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && onClose) onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isModal, onClose]);
+
   const handleApplyOrder = () => {
     if (!user) {
       if (onClose) {
@@ -72,6 +87,10 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
       return;
     }
     addToCart(product, selectedMonths, 'installment');
+    // Omborda yo'q bo'lsa addToCart ogohlantiradi va savatga qo'shmaydi — checkoutga o'tmaymiz
+    if (!useStore.getState().cart.some((item) => item.product.id === product.id)) {
+      return;
+    }
     if (onSelectPlan) {
       onSelectPlan(selectedMonths, downPaymentAmount);
     }
@@ -105,7 +124,7 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
               >
                 {plan.isZeroPercent && (
                   <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-[8px] sm:text-[9px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider shadow z-10 whitespace-nowrap">
-                    {plan.months === 12 && isZeroDownProduct ? '0-0-12 Halol' : `0% ${t('markupLabel')}`}
+                    {plan.months === 12 && isZeroDownProduct ? (language === 'ru' ? '0-0-12 Халяль' : '0-0-12 Halol') : `0% ${t('markupLabel')}`}
                   </span>
                 )}
                 <div className="text-xs sm:text-sm font-bold">{plan.months} {t('monthsUnit')}</div>
@@ -258,6 +277,9 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
       <div 
         className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200"
         onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('calculatorTitle')}
       >
         <div 
           className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-gray-200 dark:border-slate-800 shadow-2xl w-full max-w-xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
@@ -282,6 +304,7 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                 className="p-1.5 sm:p-2 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-xl transition-colors shrink-0"
               >
                 <X className="w-5 h-5" />

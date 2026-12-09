@@ -434,7 +434,7 @@ export const Header: React.FC = () => {
                                 removeSearchHistory(term);
                               }}
                               className="pr-2 py-1 text-gray-400 hover:text-rose-500 cursor-pointer"
-                              aria-label="Remove search"
+                              aria-label={language === 'ru' ? 'Удалить из истории' : 'Tarixdan o\'chirish'}
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1101,9 +1101,8 @@ export const Header: React.FC = () => {
             <Link
               to="/catalog?category=smartphones"
               onClick={(e) => {
-                if (location.pathname.startsWith('/catalog') || location.pathname.startsWith('/products')) {
-                  e.preventDefault();
-                }
+                // handleCategoryClick o'zi navigatsiya qiladi — Link ham push qilsa tarixga 2 ta yozuv tushadi
+                e.preventDefault();
                 handleCategoryClick('smartphones');
               }}
               className="text-gray-700 dark:text-white hover:text-uzum-primary dark:hover:text-purple-300 font-medium transition-colors no-underline"
@@ -1113,9 +1112,8 @@ export const Header: React.FC = () => {
             <Link
               to="/catalog?category=appliances"
               onClick={(e) => {
-                if (location.pathname.startsWith('/catalog') || location.pathname.startsWith('/products')) {
-                  e.preventDefault();
-                }
+                // handleCategoryClick o'zi navigatsiya qiladi — Link ham push qilsa tarixga 2 ta yozuv tushadi
+                e.preventDefault();
                 handleCategoryClick('appliances');
               }}
               className="text-gray-700 dark:text-white hover:text-uzum-primary dark:hover:text-purple-300 font-medium transition-colors no-underline"
@@ -1125,9 +1123,8 @@ export const Header: React.FC = () => {
             <Link
               to="/catalog?category=computers"
               onClick={(e) => {
-                if (location.pathname.startsWith('/catalog') || location.pathname.startsWith('/products')) {
-                  e.preventDefault();
-                }
+                // handleCategoryClick o'zi navigatsiya qiladi — Link ham push qilsa tarixga 2 ta yozuv tushadi
+                e.preventDefault();
                 handleCategoryClick('computers');
               }}
               className="text-gray-700 dark:text-white hover:text-uzum-primary dark:hover:text-purple-300 font-medium transition-colors no-underline"
@@ -1137,9 +1134,8 @@ export const Header: React.FC = () => {
             <Link
               to="/catalog?category=beauty"
               onClick={(e) => {
-                if (location.pathname.startsWith('/catalog') || location.pathname.startsWith('/products')) {
-                  e.preventDefault();
-                }
+                // handleCategoryClick o'zi navigatsiya qiladi — Link ham push qilsa tarixga 2 ta yozuv tushadi
+                e.preventDefault();
                 handleCategoryClick('beauty');
               }}
               className="text-gray-700 dark:text-white hover:text-uzum-primary dark:hover:text-purple-300 font-medium transition-colors no-underline"

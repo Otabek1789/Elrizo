@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate } from '@/lib/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, LogIn, ArrowRight, X, ShieldAlert } from 'lucide-react';
@@ -10,6 +10,16 @@ export const LoginRequiredModal: React.FC = () => {
   const navigate = useNavigate();
   const { isLoginRequiredModalOpen, closeLoginRequiredModal } = useStore();
   const { t } = useTranslation();
+
+  // Escape tugmasi bilan yopish
+  useEffect(() => {
+    if (!isLoginRequiredModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeLoginRequiredModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isLoginRequiredModalOpen, closeLoginRequiredModal]);
 
   if (!isLoginRequiredModalOpen) return null;
 
@@ -30,6 +40,9 @@ export const LoginRequiredModal: React.FC = () => {
 
         {/* Modal Window */}
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-required-modal-title"
           initial={{ opacity: 0, scale: 0.92, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.92, y: 12 }}
@@ -38,9 +51,11 @@ export const LoginRequiredModal: React.FC = () => {
         >
           {/* Top Right Close Button */}
           <button
+            type="button"
             onClick={closeLoginRequiredModal}
             className="absolute top-4 right-4 p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors"
             title={t('backLinkBtn')}
+            aria-label={t('backLinkBtn')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -51,7 +66,7 @@ export const LoginRequiredModal: React.FC = () => {
           </div>
 
           {/* Title */}
-          <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white mb-2">
+          <h3 id="login-required-modal-title" className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white mb-2">
             {t('loginRequiredTitle')}
           </h3>
 

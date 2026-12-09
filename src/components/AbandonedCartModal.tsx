@@ -4,17 +4,35 @@ import { ShoppingBag, ArrowRight, X, Sparkles, Clock, ShieldCheck } from 'lucide
 import { useStore } from '../store/useStore';
 import { formatPrice, calculateMonthlyPaymentQuick } from '../utils/calculator';
 import { useTranslation } from '../utils/translations';
-import { useNavigate } from '@/lib/navigation';
+import { useNavigate, useLocation } from '@/lib/navigation';
 
 export const AbandonedCartModal: React.FC = () => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { cart, isAbandonedCartOpen, openAbandonedCart, closeAbandonedCart, activePage, language } = useStore();
   const { t } = useTranslation();
   const [hasTriggeredExitIntent, setHasTriggeredExitIntent] = useState(false);
 
+  // App Router'da activePage yangilanmaydi — haqiqiy URL bo'yicha ham tekshiramiz
+  const isCheckoutOrAdmin =
+    activePage === 'checkout' ||
+    activePage === 'admin' ||
+    pathname.startsWith('/checkout') ||
+    pathname.startsWith('/admin');
+
+  // Modal ochiq bo'lganda Escape bilan yopish
+  useEffect(() => {
+    if (!isAbandonedCartOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAbandonedCart();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isAbandonedCartOpen, closeAbandonedCart]);
+
   useEffect(() => {
     // Agar savat bo'sh bo'lsa yoki allaqachon checkout/admin sahifasida bo'lsa ko'rsatmaslik
-    if (cart.length === 0 || activePage === 'checkout' || activePage === 'admin') {
+    if (cart.length === 0 || isCheckoutOrAdmin) {
       return;
     }
 
@@ -44,22 +62,26 @@ export const AbandonedCartModal: React.FC = () => {
       clearTimeout(timer);
       document.removeEventListener('mouseleave', handleMouseLeave);
     };
-  }, [cart, activePage, hasTriggeredExitIntent, openAbandonedCart]);
+  }, [cart, isCheckoutOrAdmin, hasTriggeredExitIntent, openAbandonedCart]);
 
-  if (!isAbandonedCartOpen || cart.length === 0 || activePage === 'checkout') {
+  if (!isAbandonedCartOpen || cart.length === 0 || isCheckoutOrAdmin) {
     return null;
   }
 
   const firstItem = cart[0]?.product;
-  const totalAmount = cart.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
-  const monthlyEstimate = calculateMonthlyPaymentQuick(totalAmount, 12);
+  // Har bir tovarning 0-0-12 sharti (ustama) hisobga olinadi
+  const monthlyEstimate = cart.reduce(
+    (acc, item) => acc + calculateMonthlyPaymentQuick(item.product.price * item.quantity, 12, item.product.hasZeroDown !== false),
+    0
+  );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200" role="dialog" aria-modal="true">
       <div className="bg-white rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl relative animate-in zoom-in-95 border border-purple-100">
         <button
           type="button"
           onClick={closeAbandonedCart}
+          aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
           className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-700 rounded-full cursor-pointer transition-colors"
         >
           <X className="w-5 h-5" />
@@ -94,7 +116,7 @@ export const AbandonedCartModal: React.FC = () => {
               <h4 className="text-xs font-bold text-gray-900 truncate">{firstItem.title}</h4>
               <div className="flex items-center gap-2 mt-1">
                 <span className="text-xs font-black text-uzum-primary font-mono">
-                  {formatPrice(monthlyEstimate, true, language)} / oy
+                  {formatPrice(monthlyEstimate, true, language)}{t('perMonth')}
                 </span>
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
                   0-0-12

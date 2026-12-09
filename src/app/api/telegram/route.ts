@@ -1,6 +1,6 @@
 // Next.js Route Handler: ELRIZO Rasmiy Telegram Bot Webhook Handler
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
-import { createTelegramChallenge, generateLoginCode } from '@/lib/server/session';
+import { ADMIN_TG_USERNAMES, createTelegramChallenge, generateLoginCode, getSession } from '@/lib/server/session';
 
 // Bot foydalanuvchilari va kirish sessiyalari nasiya_orders jadvalida saqlanadi —
 // RLS yopiq bo'lgani uchun service_role kaliti bilan ishlaymiz
@@ -13,6 +13,8 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const SITE_URL = 'https://elrizonasiya.vercel.app';
 const WEBAPP_URL = `${SITE_URL}/tg`;
+// Botdan yuborilgan kirish kodi shu muddat amal qiladi (xabarda ham 5 daqiqa deb yozilgan)
+const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Bot bilan muloqot qilgan / start bosgan foydalanuvchini ro'yxatga olib qo'yish
@@ -128,7 +130,7 @@ function getLanguageKeyboard(currentLang: 'uz' | 'ru' | 'en' = 'uz') {
     ],
     [
       {
-        text: "⬅️ Menyu",
+        text: currentLang === 'ru' ? "⬅️ Меню" : currentLang === 'en' ? "⬅️ Menu" : "⬅️ Menyu",
         callback_data: `menu_${currentLang}`
       }
     ]
@@ -174,7 +176,7 @@ const keyboardUz = [
 function getWelcomeCardRu(firstName: string = 'Уважаемый клиент'): string {
   return `Здравствуйте, <b>${escapeHtml(firstName)}</b>! 👋
 
-🌟 Добро пожаловать в официальный Telegram-магазин <b>ELRIZO НАРИЯ САВДО</b> — рассрочка 0-0-12!
+🌟 Добро пожаловать в официальный Telegram-магазин <b>ELRIZO NASIYA SAVDO</b> — рассрочка 0-0-12!
 
 Покупайте удобно и безопасно:
 ⚡ <b>0% Первый взнос</b> — ничего не платите заранее
@@ -268,7 +270,10 @@ export async function GET(req: Request) {
         .eq('contract_number', sessionContract)
         .limit(1);
 
-      if (!error && data && data.length > 0 && data[0]?.status === 'started') {
+      // Eski (5 daqiqadan oshgan) sessiya uchun yangi challenge bermaymiz — aks holda kod muddatsiz amal qiladi
+      const startedAtMs = Date.parse(String(data?.[0]?.items?.[0]?.started_at || ''));
+      const isFresh = Number.isFinite(startedAtMs) && Date.now() - startedAtMs < AUTH_CODE_TTL_MS;
+      if (!error && data && data.length > 0 && data[0]?.status === 'started' && isFresh) {
         const item = data[0];
         const itemDetails = (item.items && item.items[0]) || {};
         return Response.json(
@@ -278,8 +283,12 @@ export async function GET(req: Request) {
             chatId: String(item.phone),
             username: itemDetails.username || (item.customer_name && !item.customer_name.startsWith('tg_') ? item.customer_name : ''),
             firstName: itemDetails.first_name || '',
-            // Kodning o'zi brauzerga yuborilmaydi: faqat server imzolagan challenge
-            challenge: (item.promo_code || itemDetails.code)
+            // Kodning o'zi brauzerga yuborilmaydi: faqat server imzolagan challenge.
+            // /start paytida bir marta yaratilgan challenge qaytariladi — har so'rovda yangi nonce
+            // berilsa, "har bir kod uchun 5 urinish" cheklovini chetlab o'tish mumkin bo'lardi.
+            challenge: itemDetails.challenge
+              ? String(itemDetails.challenge)
+              : (item.promo_code || itemDetails.code)
               ? createTelegramChallenge(
                   String(item.phone),
                   String(itemDetails.username || (item.customer_name && !item.customer_name.startsWith('tg_') ? item.customer_name : '')),
@@ -307,6 +316,10 @@ export async function GET(req: Request) {
   // 2. Foydalanuvchi username bo'yicha botga start berganmi yoki yo'qligini tekshirish
   const checkUsername = searchParams.get('check_username');
   if (checkUsername) {
+    // Foydalanuvchilarning chat_id larini ommaga oshkor qilmaslik uchun faqat administratorga ruxsat
+    if (getSession(req)?.role !== 'admin') {
+      return Response.json({ ok: false, error: 'forbidden' }, { status: 403, headers: corsHeaders });
+    }
     const cleanU = checkUsername.trim().replace(/^@/, '').toLowerCase();
 
     // Taniqli administratorlar uchun darhol ruxsat
@@ -364,7 +377,9 @@ export async function GET(req: Request) {
     const infoRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/getWebhookInfo`);
     const info = await infoRes.json();
     // ?reset_webhook=1 — TELEGRAM_WEBHOOK_SECRET qo'shilgandan keyin webhookni qayta ulash uchun
-    if (info.ok && (info.result?.url !== webhookUrl || searchParams.get('reset_webhook') === '1')) {
+    // Majburiy qayta ulash (drop_pending_updates) faqat administrator uchun
+    const forceReset = searchParams.get('reset_webhook') === '1' && getSession(req)?.role === 'admin';
+    if (info.ok && (info.result?.url !== webhookUrl || forceReset)) {
       await fetch(
         `https://api.telegram.org/bot${BOT_TOKEN}/setWebhook?url=${encodeURIComponent(
           webhookUrl
@@ -428,8 +443,24 @@ export async function POST(req: Request) {
       const startAuthMatch = text.match(/^\/start\s+(auth_[a-zA-Z0-9_-]+)/i);
       if (startAuthMatch || text.startsWith('/start auth_')) {
         const authToken = startAuthMatch ? startAuthMatch[1] : text.replace('/start ', '').trim();
+
+        // TELEGRAM_WEBHOOK_SECRET sozlanmagan bo'lsa, webhookka soxta update yuborib
+        // admin username nomidan kod olish mumkin. Bunday holatda admin sessiyasi yaratilmaydi.
+        const cleanUsername = String(username || '').toLowerCase().replace(/^@/, '');
+        if (!WEBHOOK_SECRET && process.env.NODE_ENV === 'production' && ADMIN_TG_USERNAMES.includes(cleanUsername)) {
+          console.error('TELEGRAM_WEBHOOK_SECRET sozlanmagan: admin uchun Telegram orqali kirish bloklandi');
+          return Response.json({ ok: true }, { headers: corsHeaders });
+        }
+
         const generatedCode = generateLoginCode();
         const sessionContract = `tg_session_${authToken}`;
+        // Challenge bir marta yaratiladi va saqlanadi (check_auth har safar aynan shuni qaytaradi)
+        let storedChallenge: string | null = null;
+        try {
+          storedChallenge = createTelegramChallenge(String(chatId), String(username || chatId), generatedCode);
+        } catch (chErr) {
+          console.warn('create challenge error:', chErr);
+        }
 
         // Supabase bazasida ushbu sessiyaga start berilganini qayd etamiz
         try {
@@ -449,6 +480,7 @@ export async function POST(req: Request) {
               username: username,
               chat_id: String(chatId),
               code: generatedCode,
+              challenge: storedChallenge,
               started_at: new Date().toISOString(),
             }]
           }], { onConflict: 'contract_number' });
@@ -459,7 +491,7 @@ export async function POST(req: Request) {
         // Foydalanuvchiga Telegramda tezkor 4 xonali kirish kodini yuboramiz
         await sendTelegram('sendMessage', {
           chat_id: chatId,
-          text: `🔐 <b>ELRIZO ONLINE MARKET — KIRISH KODI</b>\n━━━━━━━━━━━━━━━━━━━━\nAssalomu alaykum${firstName ? ', <b>' + escapeHtml(firstName) + '</b>' : ''}!\n\nSaytga kirish uchun 4 xonali tasdiqlash kodingiz:\n\n👉 <code><b>${generatedCode}</b></code> 👈\n\n⚠️ <i>Ushbu bir martalik kodni saytdagi oynaga kiriting. Kod 5 daqiqa davomida amal qiladi.</i>\n━━━━━━━━━━━━━━━━━━━━\n⏰ <b>Vaqt:</b> ${new Date().toLocaleString('uz-UZ')}\n🌐 https://elrizonasiya.vercel.app`,
+          text: `🔐 <b>ELRIZO ONLINE MARKET — KIRISH KODI</b>\n━━━━━━━━━━━━━━━━━━━━\nAssalomu alaykum${firstName ? ', <b>' + escapeHtml(firstName) + '</b>' : ''}!\n\nSaytga kirish uchun 4 xonali tasdiqlash kodingiz:\n\n👉 <code><b>${generatedCode}</b></code> 👈\n\n⚠️ <i>Ushbu bir martalik kodni saytdagi oynaga kiriting. Kod 5 daqiqa davomida amal qiladi.</i>\n━━━━━━━━━━━━━━━━━━━━\n⏰ <b>Vaqt:</b> ${new Date().toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' })}\n🌐 https://elrizonasiya.vercel.app`,
           parse_mode: 'HTML',
           reply_markup: {
             inline_keyboard: [
@@ -589,7 +621,7 @@ export async function POST(req: Request) {
           await Promise.all([
             sendTelegram('answerCallbackQuery', {
               callback_query_id: cb.id,
-              text: "🇷🇺 Выбран русский язык. Нажмите «⬅️ Menyu»",
+              text: "🇷🇺 Выбран русский язык. Нажмите «⬅️ Меню»",
             }),
             editTask,
           ]);
@@ -637,7 +669,7 @@ export async function POST(req: Request) {
           await Promise.all([
             sendTelegram('answerCallbackQuery', {
               callback_query_id: cb.id,
-              text: "🇬🇧 English selected. Press «⬅️ Menyu»",
+              text: "🇬🇧 English selected. Press «⬅️ Menu»",
             }),
             editTask,
           ]);

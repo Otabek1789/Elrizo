@@ -28,33 +28,41 @@ export interface PaymentTransaction {
 const transactionCache = new Map<string, PaymentTransaction>();
 
 export async function saveTransaction(tx: PaymentTransaction): Promise<void> {
-  transactionCache.set(tx.providerTransId, tx);
-  transactionCache.set(`order_${tx.contractNumber}`, tx);
-
-  try {
-    // Try to record in Supabase nasiya_orders table or payment_transactions
-    if (tx.status === 'completed') {
-      await updateOrderStatusInSupabase(tx.contractNumber, 'paid');
+  // Avval bazadagi buyurtma holatini yangilaymiz. Muvaffaqiyatsiz bo'lsa xato tashlanadi va
+  // keshga "completed" yozilmaydi — aks holda to'lov tizimi qayta urinishda "allaqachon bajarilgan"
+  // javobini olib, buyurtma esa hech qachon "paid" bo'lmay qolardi.
+  if (tx.status === 'completed') {
+    let ok = false;
+    try {
+      ok = await updateOrderStatusInSupabase(tx.contractNumber, 'paid');
+    } catch (err) {
+      console.error('Failed to save transaction to Supabase:', err);
     }
-  } catch (err) {
-    console.warn('Failed to save transaction to Supabase:', err);
+    if (!ok) {
+      throw new Error(`Buyurtma holatini "paid" ga o'zgartirib bo'lmadi: ${tx.contractNumber}`);
+    }
   }
+
+  const copy = { ...tx };
+  transactionCache.set(tx.providerTransId, copy);
+  transactionCache.set(`order_${tx.contractNumber}`, copy);
 }
 
+// Keshdagi obyektning nusxasi qaytariladi: chaqiruvchi uni o'zgartirsa ham, saveTransaction
+// muvaffaqiyatli tugamaguncha keshdagi holat o'zgarmaydi.
 export async function findTransactionByProviderId(
   providerTransId: string
 ): Promise<PaymentTransaction | null> {
-  const cached = transactionCache.get(providerTransId);
-  if (cached) return cached;
-  return null;
+  if (!providerTransId) return null;
+  const cached = transactionCache.get(String(providerTransId));
+  return cached ? { ...cached } : null;
 }
 
 export async function findTransactionByContractNumber(
   contractNumber: string
 ): Promise<PaymentTransaction | null> {
   const cached = transactionCache.get(`order_${contractNumber}`);
-  if (cached) return cached;
-  return null;
+  return cached ? { ...cached } : null;
 }
 
 export async function findOrderByContract(contractNumber: string): Promise<{
@@ -65,6 +73,7 @@ export async function findOrderByContract(contractNumber: string): Promise<{
   phone?: string;
   status?: string;
 } | null> {
+  if (!contractNumber) return null;
   try {
     const { data, error } = await getSupabaseAdmin()
       .from('nasiya_orders')
@@ -117,14 +126,17 @@ export async function sendTelegramPaymentNotification(params: {
     return;
   }
 
+  // Mijoz kiritgan matnlar HTML parse_mode'ni buzmasligi uchun ekranlanadi
+  const esc = (v: unknown) =>
+    String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const formattedAmount = params.amount.toLocaleString('uz-UZ') + " so'm";
   const text = `💰 <b>YANGI TO'LOV QABUL QILINDI!</b> ⚡
 
 💳 <b>To'lov tizimi:</b> ${params.provider}
-📦 <b>Buyurtma / Shartnoma:</b> <code>${params.contractNumber}</code>
+📦 <b>Buyurtma / Shartnoma:</b> <code>${esc(params.contractNumber)}</code>
 💵 <b>To'langan summa:</b> <b>${formattedAmount}</b>
-👤 <b>Mijoz:</b> ${params.customerName || 'Hurmatli mijoz'}
-📞 <b>Telefon:</b> ${params.phone || 'Noma\'lum'}
+👤 <b>Mijoz:</b> ${esc(params.customerName || 'Hurmatli mijoz')}
+📞 <b>Telefon:</b> ${esc(params.phone || 'Noma\'lum')}
 ⏰ <b>Vaqti:</b> ${new Date().toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' })}
 ✅ <b>Holati:</b> TO'LANDI (Muvaffaqiyatli)`;
 

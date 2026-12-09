@@ -1,7 +1,9 @@
 // Payme Merchant API (Subscribe / JSON-RPC 2.0)
 // Official integration endpoint for ELRIZO NASIYA SAVDO
+import crypto from 'crypto';
 import {
   findOrderByContract,
+  findTransactionByContractNumber,
   findTransactionByProviderId,
   saveTransaction,
   sendTelegramPaymentNotification,
@@ -47,9 +49,13 @@ function verifyPaymeAuth(req: Request): boolean {
     const encoded = authHeader.replace('Basic ', '').trim();
     const decoded = Buffer.from(encoded, 'base64').toString('utf8');
     const sep = decoded.indexOf(':');
+    if (sep < 0) return false;
     const login = decoded.slice(0, sep);
     const key = decoded.slice(sep + 1);
-    return login === 'Paycom' && key === PAYME_KEY;
+    // Vaqtga bog'liq bo'lmagan solishtirish (timing attack'dan himoya)
+    const a = crypto.createHash('sha256').update(key).digest();
+    const b = crypto.createHash('sha256').update(PAYME_KEY).digest();
+    return login === 'Paycom' && crypto.timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -76,12 +82,15 @@ export async function POST(req: Request) {
     switch (method) {
       // 1. CheckPerformTransaction: Tekshirish (buyurtma bormi, summa to'g'rimi)
       case 'CheckPerformTransaction': {
-        const orderId = params?.account?.order_id || params?.account?.contractNumber;
+        const orderId = String(params?.account?.order_id || params?.account?.contractNumber || '');
         const amountInTiyin = Number(params?.amount) || 0;
         const amountInSom = Math.round(amountInTiyin / 100);
 
         if (!orderId) {
           return paymeError(id, -31050, 'Buyurtma kodi topilmadi', 'order_id');
+        }
+        if (amountInTiyin <= 0) {
+          return paymeError(id, -31001, "Summa noto'g'ri", 'amount');
         }
 
         const order = await findOrderByContract(orderId);
@@ -99,6 +108,10 @@ export async function POST(req: Request) {
 
         if (order.amount && Math.abs(order.amount - amountInSom) > 10) {
           return paymeError(id, -31001, 'Summa mos kelmadi', 'amount');
+        }
+
+        if (order.status === 'paid' || order.status === 'cancelled') {
+          return paymeError(id, -31050, "Buyurtma to'lov uchun mavjud emas", 'order_id');
         }
 
         return Response.json({
@@ -126,8 +139,8 @@ export async function POST(req: Request) {
 
       // 2. CreateTransaction: Tranzaksiya yaratish (state: 1)
       case 'CreateTransaction': {
-        const paymeTransId = params?.id;
-        const orderId = params?.account?.order_id || params?.account?.contractNumber;
+        const paymeTransId = params?.id ? String(params.id) : '';
+        const orderId = String(params?.account?.order_id || params?.account?.contractNumber || '');
         const amountInTiyin = Number(params?.amount) || 0;
         const amountInSom = Math.round(amountInTiyin / 100);
 
@@ -136,6 +149,14 @@ export async function POST(req: Request) {
         if (tx) {
           if (tx.state !== 1) {
             return paymeError(id, -31008, 'Tranzaksiya holati noto\'g\'ri');
+          }
+          if (now - tx.createdAt > TRANSACTION_TIMEOUT_MS) {
+            tx.state = -1;
+            tx.status = 'cancelled';
+            tx.cancelledAt = now;
+            tx.reason = 4; // timeout
+            await saveTransaction(tx);
+            return paymeError(id, -31008, "Tranzaksiya muddati o'tgan");
           }
           return Response.json({
             jsonrpc: '2.0',
@@ -152,8 +173,15 @@ export async function POST(req: Request) {
           return paymeError(id, -31003, 'Tranzaksiya ID topilmadi');
         }
 
+        if (!orderId) {
+          return paymeError(id, -31050, 'Buyurtma kodi topilmadi', 'order_id');
+        }
+        if (amountInTiyin <= 0) {
+          return paymeError(id, -31001, "Summa noto'g'ri", 'amount');
+        }
+
         const order = await findOrderByContract(orderId);
-        if (!order && !orderId?.startsWith('ELR-PAY-')) {
+        if (!order && !orderId.startsWith('ELR-PAY-')) {
           return paymeError(id, -31050, 'Buyurtma topilmadi', 'order_id');
         }
 
@@ -161,8 +189,20 @@ export async function POST(req: Request) {
           return paymeError(id, -31001, 'Summa mos kelmadi', 'amount');
         }
 
-        if (order?.status === 'paid') {
-          return paymeError(id, -31050, "Buyurtma allaqachon to'langan", 'order_id');
+        if (order?.status === 'paid' || order?.status === 'cancelled') {
+          return paymeError(id, -31050, "Buyurtma to'lov uchun mavjud emas", 'order_id');
+        }
+
+        // Payme talabi: bitta buyurtma uchun bir vaqtda faqat bitta kutilayotgan tranzaksiya bo'lishi mumkin
+        const pendingForOrder = await findTransactionByContractNumber(orderId);
+        if (
+          pendingForOrder &&
+          pendingForOrder.provider === 'payme' &&
+          pendingForOrder.state === 1 &&
+          pendingForOrder.providerTransId !== paymeTransId &&
+          now - pendingForOrder.createdAt <= TRANSACTION_TIMEOUT_MS
+        ) {
+          return paymeError(id, -31099, "Buyurtma bo'yicha boshqa tranzaksiya kutilmoqda", 'order_id');
         }
 
         const newTx: PaymentTransaction = {

@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, Navigate } from '@/lib/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -62,6 +62,16 @@ export const LoginPage: React.FC = () => {
   const [telegramSessionToken, setTelegramSessionToken] = useState<string>(() =>
     'auth_' + Math.random().toString(36).substring(2, 10)
   );
+  const [isVerifyingTgCode, setIsVerifyingTgCode] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  // SSR va birinchi client render bir xil bo'lishi uchun (persist qilingan user faqat mountdan keyin hisobga olinadi)
+  const [mounted, setMounted] = useState(false);
+  // Google OAuth callback faqat bir marta qayta ishlanishi uchun (til o'zgarganda effekt qayta ishga tushadi)
+  const oauthHandledRef = useRef(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const openTelegramModal = () => {
     const token = 'auth_' + Math.random().toString(36).substring(2, 10);
@@ -123,13 +133,18 @@ export const LoginPage: React.FC = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    let isHandled = false;
+    if (oauthHandledRef.current) return;
+
     const checkOAuthCallback = async () => {
       try {
         const searchParams = new URLSearchParams(window.location.search);
         const code = searchParams.get('code');
         const error = searchParams.get('error');
         const errorDesc = searchParams.get('error_description');
+
+        if (error || errorDesc || code || window.location.hash.includes('access_token')) {
+          oauthHandledRef.current = true;
+        }
 
         if (error || errorDesc) {
           console.error("OAuth redirect error:", error, errorDesc);
@@ -164,8 +179,7 @@ export const LoginPage: React.FC = () => {
             }
           }
 
-          if (userSession?.user && !isHandled) {
-            isHandled = true;
+          if (userSession?.user) {
             localStorage.removeItem('elrizo_user_logged_out');
             const authUser = userSession.user;
             const email = authUser.email || '';
@@ -219,7 +233,7 @@ export const LoginPage: React.FC = () => {
   }, [language, addToast, navigate]);
 
   // Agar allaqachon kirgan bo'lsa darhol tegishli sahifaga yo'naltirish (tizimdan chiqish holatida bo'lmasa)
-  if (user && typeof window !== 'undefined' && localStorage.getItem('elrizo_user_logged_out') !== 'true') {
+  if (mounted && user && localStorage.getItem('elrizo_user_logged_out') !== 'true') {
     return <Navigate to={user.isAdmin ? '/admin' : '/'} replace />;
   }
 
@@ -228,12 +242,16 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
 
+    if (isSubmitting) return;
+
     const cleanEmail = signInEmail.trim().toLowerCase();
     if (!cleanEmail || !signInPassword) {
       setErrorMessage(t('checkoutFillRequired'));
       return;
     }
 
+    setIsSubmitting(true);
+    try {
     const isAdmin = cleanEmail === ADMIN_EMAIL.toLowerCase();
 
     // Administrator tekshiruvi: faqat belgilangan parol bilan
@@ -282,10 +300,21 @@ export const LoginPage: React.FC = () => {
     // ODDIY FOYDALANUVCHI: parol Supabase Auth orqali haqiqatan tekshiriladi
     const result = await useStore.getState().loginWithEmail(cleanEmail, signInPassword);
     if (!result.success) {
-      setErrorMessage(result.error || (language === 'ru' ? 'Неверный email или пароль' : "Email yoki parol noto'g'ri"));
+      // Supabase/server xabarlari faqat o'zbekcha keladi — rus tilida umumiy xabar ko'rsatamiz
+      setErrorMessage(
+        language === 'ru'
+          ? 'Неверный email или пароль, либо email ещё не подтверждён'
+          : (result.error || "Email yoki parol noto'g'ri")
+      );
       return;
     }
     navigate('/');
+    } catch (err) {
+      console.error('Sign in error:', err);
+      setErrorMessage(language === 'ru' ? 'Ошибка соединения. Попробуйте снова.' : "Ulanishda xatolik. Qayta urinib ko'ring.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // 2. Ro'yxatdan o'tish (Sign up) — OTP shart emas, to'g'ridan-to'g'ri ro'yxatdan o'tish
@@ -293,12 +322,28 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
 
+    if (isSubmitting) return;
+
     const cleanEmail = signUpEmail.trim().toLowerCase();
-    if (!signUpName || !cleanEmail || !signUpPassword) {
+    if (!signUpName.trim() || !cleanEmail || !signUpPassword) {
       setErrorMessage(t('checkoutFillRequired'));
       return;
     }
 
+    // Telefon: +998 XX XXX XX XX (12 raqam, 998 bilan boshlanadi)
+    const phoneDigits = signUpPhone.replace(/\D/g, '');
+    if (!/^998\d{9}$/.test(phoneDigits)) {
+      setErrorMessage(
+        language === 'ru'
+          ? 'Введите номер телефона в формате +998 XX XXX XX XX'
+          : "Telefon raqamini +998 XX XXX XX XX formatida kiriting"
+      );
+      return;
+    }
+    const normalizedPhone = `+998 ${phoneDigits.slice(3, 5)} ${phoneDigits.slice(5, 8)} ${phoneDigits.slice(8, 10)} ${phoneDigits.slice(10, 12)}`;
+
+    setIsSubmitting(true);
+    try {
     const isAdmin = cleanEmail === ADMIN_EMAIL.toLowerCase();
 
     if (typeof window !== 'undefined') {
@@ -317,9 +362,9 @@ export const LoginPage: React.FC = () => {
 
       const adminUser: User = {
         id: 'admin-otabek',
-        fullName: signUpName || "Otabek Jo'rayev (Bosh Administrator)",
+        fullName: signUpName.trim() || "Otabek Jo'rayev (Bosh Administrator)",
         email: ADMIN_EMAIL,
-        phone: signUpPhone || '+998 90 777 00 00',
+        phone: normalizedPhone,
         isVerified: true,
         scoringLimit: 0,
         usedLimit: 0,
@@ -344,11 +389,21 @@ export const LoginPage: React.FC = () => {
 
     const result = await useStore.getState().loginWithEmail(cleanEmail, signUpPassword);
     if (!result.success) {
-      setErrorMessage(result.error || (language === 'ru' ? 'Ошибка регистрации' : "Ro'yxatdan o'tishda xatolik"));
+      setErrorMessage(
+        language === 'ru'
+          ? 'Ошибка регистрации. Проверьте пароль или подтвердите email по ссылке из письма.'
+          : (result.error || "Ro'yxatdan o'tishda xatolik")
+      );
       return;
     }
-    useStore.getState().updateUserProfile({ fullName: signUpName, phone: signUpPhone });
+    useStore.getState().updateUserProfile({ fullName: signUpName.trim(), phone: normalizedPhone });
     navigate('/');
+    } catch (err) {
+      console.error('Sign up error:', err);
+      setErrorMessage(language === 'ru' ? 'Ошибка соединения. Попробуйте снова.' : "Ulanishda xatolik. Qayta urinib ko'ring.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Google OAuth orqali kirish (Google haqiqiy oynasi ochiladi va akkaunt tanlanadi)
@@ -435,6 +490,7 @@ export const LoginPage: React.FC = () => {
 
       if (data?.ok && data.challenge) {
         setTelegramChallenge(data.challenge);
+        setTelegramCode('');
         setIsNotInBot(false);
         setTelegramStep('code');
         addToast(
@@ -470,9 +526,11 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setTelegramError(null);
 
+    if (isVerifyingTgCode) return;
+
     const cleanInputCode = telegramCode.trim();
     if (!cleanInputCode) {
-      setTelegramError("Iltimos, tasdiqlash kodini kiriting!");
+      setTelegramError(language === 'ru' ? 'Пожалуйста, введите проверочный код!' : "Iltimos, tasdiqlash kodini kiriting!");
       return;
     }
 
@@ -484,15 +542,29 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    const verifyRes = await fetch('/api/auth/telegram/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challenge: telegramChallenge, code: cleanInputCode }),
-    });
-    const verifyData = await verifyRes.json().catch(() => null);
+    let verifyRes: Response;
+    let verifyData: any = null;
+    setIsVerifyingTgCode(true);
+    try {
+      verifyRes = await fetch('/api/auth/telegram/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challenge: telegramChallenge, code: cleanInputCode }),
+      });
+      verifyData = await verifyRes.json().catch(() => null);
+    } catch (err) {
+      console.error('Telegram verify error:', err);
+      setTelegramError(language === 'ru' ? 'Ошибка соединения. Попробуйте снова.' : "Ulanishda xatolik. Qayta urinib ko'ring.");
+      return;
+    } finally {
+      setIsVerifyingTgCode(false);
+    }
 
     if (!verifyRes.ok || !verifyData?.ok) {
-      const expired = verifyData?.error === 'expired' || verifyData?.error === 'too_many_attempts';
+      const expired =
+        verifyData?.error === 'expired' ||
+        verifyData?.error === 'too_many_attempts' ||
+        verifyRes.status === 429;
       setTelegramError(
         expired
           ? (language === 'ru' ? 'Срок действия кода истёк. Запросите новый код.' : "Kod muddati tugadi yoki urinishlar soni oshdi. Yangi kod so'rang.")
@@ -537,7 +609,7 @@ export const LoginPage: React.FC = () => {
     const userIdentifier = cleanTg || telegramChatId || 'user';
     const tgUser: User = {
       id: `tg-${userIdentifier}-${Date.now()}`,
-      fullName: cleanTg ? `@${cleanTg}` : (telegramUsername || 'Telegram Foydalanuvchisi'),
+      fullName: cleanTg ? `@${cleanTg}` : (telegramUsername || (language === 'ru' ? 'Пользователь Telegram' : 'Telegram Foydalanuvchisi')),
       email: verifyData.email || `${userIdentifier}@telegram.org`,
       phone: '+998 90 123 45 67',
       isVerified: true,
@@ -626,7 +698,7 @@ export const LoginPage: React.FC = () => {
 
       <div className="auth-103-forms-container">
         {/* Mobil qurilmalar uchun Logo va Tab Switcher (Desktopda yashirin: md:hidden) */}
-        <div className="md:hidden w-full flex flex-col items-center mb-4">
+        <div className="md:hidden auth-103-mobile-only w-full flex flex-col items-center mb-4">
           <div className="mb-3 scale-95">
             <Logo size="md" />
           </div>
@@ -705,12 +777,14 @@ export const LoginPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowSignInPassword(!showSignInPassword)}
                 className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+                aria-label={language === 'ru' ? (showSignInPassword ? 'Скрыть пароль' : 'Показать пароль') : (showSignInPassword ? 'Parolni yashirish' : "Parolni ko'rsatish")}
               >
                 {showSignInPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
 
-            <button type="submit" className="auth-103-btn">
+            <button type="submit" className="auth-103-btn disabled:opacity-60" disabled={isSubmitting}>
+              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{t('loginSignInTab')}</span>
             </button>
 
@@ -796,12 +870,14 @@ export const LoginPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowSignUpPassword(!showSignUpPassword)}
                 className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+                aria-label={language === 'ru' ? (showSignUpPassword ? 'Скрыть пароль' : 'Показать пароль') : (showSignUpPassword ? 'Parolni yashirish' : "Parolni ko'rsatish")}
               >
                 {showSignUpPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
 
-            <button type="submit" className="auth-103-btn">
+            <button type="submit" className="auth-103-btn disabled:opacity-60" disabled={isSubmitting}>
+              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{t('loginCreateAccountBtn')}</span>
             </button>
 
@@ -876,6 +952,8 @@ export const LoginPage: React.FC = () => {
         {isTelegramModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
             <motion.div 
+              role="dialog"
+              aria-modal="true"
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -891,7 +969,7 @@ export const LoginPage: React.FC = () => {
                   setIsNotInBot(false);
                 }}
                 className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-white rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors cursor-pointer z-20"
-                aria-label="Yopish"
+                aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -923,9 +1001,9 @@ export const LoginPage: React.FC = () => {
               {/* Qadamlar ko'rsatkichi (3 bosqichli) */}
               <div className="flex items-center justify-center gap-1.5 pt-1 pb-1">
                 {[
-                  { step: 'start', label: '1. Botga start' },
+                  { step: 'start', label: language === 'ru' ? '1. Старт бота' : '1. Botga start' },
                   { step: 'username', label: '2. Username' },
-                  { step: 'code', label: '3. Kod / Parol' }
+                  { step: 'code', label: language === 'ru' ? '3. Код / Пароль' : '3. Kod / Parol' }
                 ].map((s, idx) => {
                   const isActive = telegramStep === s.step;
                   const isDone = 
@@ -954,7 +1032,7 @@ export const LoginPage: React.FC = () => {
                   <div className="bg-gradient-to-br from-sky-50 via-sky-50/70 to-blue-50/50 dark:from-sky-950/40 dark:via-sky-900/20 dark:to-slate-800/60 border-2 border-sky-200 dark:border-sky-800/80 rounded-2xl p-4 sm:p-5 text-left space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#229ED9] text-white tracking-wide shadow-xs">
-                        1-qadam
+                        {language === 'ru' ? 'Шаг 1' : '1-qadam'}
                       </span>
                       <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300 font-mono">
                         @{TELEGRAM_BOT_USERNAME}
@@ -991,7 +1069,7 @@ export const LoginPage: React.FC = () => {
                       >
                         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.52 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
                       </svg>
-                      <span>{language === 'ru' ? "Открыть Telegram бот (@elrizo_bot)" : "Telegram botga o'tish (@elrizo_bot)"}</span>
+                      <span>{language === 'ru' ? `Открыть Telegram бот (@${TELEGRAM_BOT_USERNAME})` : `Telegram botga o'tish (@${TELEGRAM_BOT_USERNAME})`}</span>
                       <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
                     </a>
                   </div>
@@ -1039,7 +1117,7 @@ export const LoginPage: React.FC = () => {
                   <div className="text-left space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-slate-200">
-                        2-qadam
+                        {language === 'ru' ? 'Шаг 2' : '2-qadam'}
                       </span>
                       <button
                         type="button"
@@ -1059,7 +1137,7 @@ export const LoginPage: React.FC = () => {
                     <p className="text-[11px] text-gray-500 dark:text-slate-400">
                       {language === 'ru'
                         ? 'Мы отправим 4-значный проверочный код на этот аккаунт в бот.'
-                        : "Ushbu profilingizga @elrizo_bot orqali 4 xonali tasdiqlash kodi yuboriladi."}
+                        : `Ushbu profilingizga @${TELEGRAM_BOT_USERNAME} orqali 4 xonali tasdiqlash kodi yuboriladi.`}
                     </p>
                   </div>
 
@@ -1101,7 +1179,7 @@ export const LoginPage: React.FC = () => {
                         type="text"
                         required
                         autoFocus
-                        placeholder={language === 'ru' ? 'username yoki ID' : 'username yoki ID'}
+                        placeholder={language === 'ru' ? 'username или ID' : 'username yoki ID'}
                         value={telegramUsername}
                         onChange={(e) => setTelegramUsername(e.target.value)}
                         className="w-full bg-transparent border-none outline-none text-xs font-semibold text-gray-900 dark:text-white placeholder:text-gray-400"
@@ -1137,7 +1215,17 @@ export const LoginPage: React.FC = () => {
                       {language === 'ru' ? 'Введите проверочный код' : 'Tasdiqlash kodini kiriting'}
                     </h3>
                     <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                      <span className="font-bold text-sky-600 dark:text-sky-400">{telegramUsername ? `@${telegramUsername.trim().replace(/^@/, '')}` : "Telegram"}</span> hisobingiz uchun @{TELEGRAM_BOT_USERNAME} yuborgan 4 xonali kodni {['yahyo0526', 'otabek1789', 'otabek'].includes((telegramUsername || '').trim().replace(/^@/, '').toLowerCase()) ? "yoki administrator parolini" : ""} yozing:
+                      {language === 'ru' ? (
+                        <>
+                          Введите 4-значный код, который @{TELEGRAM_BOT_USERNAME} отправил для аккаунта{' '}
+                          <span className="font-bold text-sky-600 dark:text-sky-400">{telegramUsername ? `@${telegramUsername.trim().replace(/^@/, '')}` : "Telegram"}</span>
+                          {['yahyo0526', 'otabek1789', 'otabek'].includes((telegramUsername || '').trim().replace(/^@/, '').toLowerCase()) ? ', или пароль администратора' : ''}:
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-bold text-sky-600 dark:text-sky-400">{telegramUsername ? `@${telegramUsername.trim().replace(/^@/, '')}` : "Telegram"}</span> hisobingiz uchun @{TELEGRAM_BOT_USERNAME} yuborgan 4 xonali kodni {['yahyo0526', 'otabek1789', 'otabek'].includes((telegramUsername || '').trim().replace(/^@/, '').toLowerCase()) ? "yoki administrator parolini" : ""} yozing:
+                        </>
+                      )}
                     </p>
                   </div>
 
@@ -1155,8 +1243,9 @@ export const LoginPage: React.FC = () => {
                         type="text"
                         required
                         autoFocus
+                        autoComplete="one-time-code"
                         maxLength={30}
-                        placeholder={['yahyo0526', 'otabek1789', 'otabek'].includes((telegramUsername || '').trim().replace(/^@/, '').toLowerCase()) ? "4 xonali kod yoki admin paroli" : "• • • •"}
+                        placeholder={['yahyo0526', 'otabek1789', 'otabek'].includes((telegramUsername || '').trim().replace(/^@/, '').toLowerCase()) ? (language === 'ru' ? '4-значный код или пароль админа' : "4 xonali kod yoki admin paroli") : "• • • •"}
                         value={telegramCode}
                         onChange={(e) => setTelegramCode(e.target.value)}
                         className="w-full py-3 px-4 text-center tracking-[0.2em] text-xl font-mono font-black bg-gray-50 dark:bg-slate-800 border-2 border-sky-300 dark:border-sky-700 rounded-2xl outline-none focus:border-[#229ED9] focus:ring-4 focus:ring-sky-500/20 text-gray-900 dark:text-white transition-all placeholder:text-xs placeholder:tracking-normal placeholder:font-sans placeholder:font-semibold"
@@ -1165,9 +1254,10 @@ export const LoginPage: React.FC = () => {
 
                     <button
                       type="submit"
-                      disabled={telegramCode.trim().length < 4}
+                      disabled={telegramCode.trim().length < 4 || isVerifyingTgCode}
                       className="w-full py-3 rounded-xl bg-[#229ED9] hover:bg-[#1E88C7] active:scale-[0.98] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-sky-500/25 disabled:opacity-50 cursor-pointer"
                     >
+                      {isVerifyingTgCode && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <span>{language === 'ru' ? 'Подтвердить и войти' : 'Tasdiqlash va Kirish'}</span>
                     </button>
                   </form>
@@ -1182,7 +1272,7 @@ export const LoginPage: React.FC = () => {
                       className="w-full py-2.5 px-4 rounded-xl border-2 border-[#229ED9] text-[#229ED9] hover:bg-sky-50 dark:hover:bg-sky-950/40 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
                     >
                       <ExternalLink className="w-4 h-4" />
-                      <span>Telegram botga o'tish (@{TELEGRAM_BOT_USERNAME})</span>
+                      <span>{language === 'ru' ? 'Открыть Telegram бот' : "Telegram botga o'tish"} (@{TELEGRAM_BOT_USERNAME})</span>
                     </a>
 
                     <div className="flex items-center justify-between text-xs pt-1 px-1">
@@ -1192,7 +1282,9 @@ export const LoginPage: React.FC = () => {
                         disabled={isSendingTgCode}
                         className="text-sky-600 dark:text-sky-400 hover:underline font-bold cursor-pointer disabled:opacity-50"
                       >
-                        {isSendingTgCode ? "Yuborilmoqda..." : "Kodni qayta yuborish"}
+                        {isSendingTgCode
+                          ? (language === 'ru' ? 'Отправка...' : "Yuborilmoqda...")
+                          : (language === 'ru' ? 'Отправить код повторно' : "Kodni qayta yuborish")}
                       </button>
 
                       <button
@@ -1204,7 +1296,7 @@ export const LoginPage: React.FC = () => {
                         }}
                         className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 font-semibold cursor-pointer"
                       >
-                        Boshqa username
+                        {language === 'ru' ? 'Другой username' : 'Boshqa username'}
                       </button>
                     </div>
                   </div>
