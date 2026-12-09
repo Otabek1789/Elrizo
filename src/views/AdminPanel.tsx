@@ -3350,8 +3350,8 @@ export const AdminPanel: React.FC = () => {
                   <div className="p-6 rounded-3xl bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-slate-700 shadow-sm space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-100 dark:border-slate-700/60 pb-3.5">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-teal-500 text-white font-black text-xs flex items-center justify-center shadow-md shadow-teal-500/20">
-                          payme
+                        <div className="w-24 h-11 shrink-0 rounded-2xl bg-white border border-gray-200 dark:border-slate-600 flex items-center justify-center px-2.5 shadow-sm">
+                          <img src="/payments/payme.png" alt="Payme" className="max-h-6 w-auto object-contain" />
                         </div>
                         <div>
                           <h4 className="font-extrabold text-sm text-gray-900 dark:text-white">Payme Business</h4>
@@ -3447,8 +3447,8 @@ export const AdminPanel: React.FC = () => {
                   <div className="p-6 rounded-3xl bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-slate-700 shadow-sm space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-100 dark:border-slate-700/60 pb-3.5">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shadow-md shadow-blue-600/20">
-                          CLICK
+                        <div className="w-24 h-11 shrink-0 rounded-2xl bg-white border border-gray-200 dark:border-slate-600 flex items-center justify-center px-2.5 shadow-sm">
+                          <img src="/payments/click.png" alt="Click" className="max-h-6 w-auto object-contain" />
                         </div>
                         <div>
                           <h4 className="font-extrabold text-sm text-gray-900 dark:text-white">Click Up Merchant</h4>
