@@ -217,6 +217,16 @@ CREATE POLICY "product_reviews_public_read" ON public.product_reviews FOR SELECT
 DROP POLICY IF EXISTS "promo_codes_public_read_active" ON public.promo_codes;
 CREATE POLICY "promo_codes_public_read_active" ON public.promo_codes FOR SELECT TO anon, authenticated USING (is_active = true);
 -- user_profiles, cashback_transactions, nasiya_orders uchun qoida YO'Q — brauzer ularni ko'rmaydi.
+-- Nomi noma'lum eski qoidalar ham qolmasligi uchun shaxsiy jadvallardagi BARCHA qoidalar o'chiriladi
+DO $
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT tablename, policyname FROM pg_policies
+              WHERE schemaname = 'public' AND tablename IN ('nasiya_orders', 'user_profiles', 'cashback_transactions')
+    LOOP
+        EXECUTE format('DROP POLICY %I ON public.%I', r.policyname, r.tablename);
+    END LOOP;
+END $;
 
 -- ---------- 11. Realtime (mahsulot o'zgarsa saytda darhol yangilanadi) ----------
 DO $$
