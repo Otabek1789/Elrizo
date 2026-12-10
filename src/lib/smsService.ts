@@ -21,13 +21,25 @@ export const cleanPhoneNumber = (phone: string): string => {
  * 4 xonali tasodifiy haqiqiy SMS kod generatsiya qilish (masalan: 5824)
  */
 export const generateOtpCode = (): string => {
+  // Kriptografik tasodifiy son (Math.random taxmin qilinishi mumkin)
+  const c: Crypto | undefined = (globalThis as any).crypto;
+  if (c && typeof c.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    c.getRandomValues(buf);
+    return (1000 + (buf[0] % 9000)).toString();
+  }
   return Math.floor(1000 + Math.random() * 9000).toString();
 };
 
+/**
+ * Eskiz login/parol/token — MAXFIY: faqat serverda o'qiladi, brauzerda hech qachon ishlatilmaydi.
+ * Asosiy nom (ESKIZ_*) birinchi; prefiksli nomlar faqat eski sozlamalar bilan moslik uchun.
+ */
 const getEnv = (key: string): string | undefined => {
+  if (typeof window !== 'undefined') return undefined;
   if (typeof process !== 'undefined' && process.env) {
-    if (process.env[`NEXT_PUBLIC_${key}`]) return process.env[`NEXT_PUBLIC_${key}`];
     if (process.env[key]) return process.env[key];
+    if (process.env[`NEXT_PUBLIC_${key}`]) return process.env[`NEXT_PUBLIC_${key}`];
     if (process.env[`VITE_${key}`]) return process.env[`VITE_${key}`];
   }
   return undefined;

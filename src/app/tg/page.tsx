@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { TelegramMiniApp } from '@/views/TelegramMiniApp';
 
 export const metadata: Metadata = {
-  title: "ELRIZO Telegram Mini App",
+  title: { absolute: "ELRIZO Telegram Mini App" },
   description: "ELRIZO rasmiy Telegram do'koni mini ilovasi.",
   robots: {
     index: false,

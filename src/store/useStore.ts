@@ -9,8 +9,7 @@ import {
   saveOrderToSupabase, 
   checkSupabaseConnection, 
   authenticateWithSupabase, 
-  signOutFromSupabase, 
-  isAdminUser,
+  signOutFromSupabase,
   fetchOrdersFromSupabase,
   updateOrderStatusInSupabase,
   deleteOrderFromSupabase,
@@ -100,7 +99,8 @@ interface StoreState {
   logoutUser: () => void;
   /** Keshbek balansi/tarixi va mijozning buyurtmalarini serverdan yangilash (har qanday kirish usulidan keyin) */
   syncAccountFromServer: () => Promise<void>;
-  updateUserProfile: (updates: Partial<User>) => void;
+  /** opts.silent — muvaffaqiyat toast'ini ko'rsatmaslik (masalan ro'yxatdan o'tish oqimida) */
+  updateUserProfile: (updates: Partial<User>, opts?: { silent?: boolean }) => void;
 
   // Supabase Status
   supabaseConnected: boolean;
@@ -251,6 +251,34 @@ const addMonthsClamped = (base: Date, monthsToAdd: number): Date => {
 };
 
 export { INITIAL_PROMO_CODES };
+
+/** Buyurtma holatlari — bildirishnoma/toast'larda xom kalit ('scoring_approved') o'rniga */
+const ORDER_STATUS_LABELS: Record<Order['status'], { uz: string; ru: string }> = {
+  pending: { uz: 'Kutilmoqda', ru: 'В ожидании' },
+  scoring_approved: { uz: 'Tasdiqlangan', ru: 'Одобрено' },
+  processing: { uz: 'Jarayonda', ru: 'В обработке' },
+  delivered: { uz: 'Yetkazildi', ru: 'Доставлен' },
+  paid: { uz: "To'langan", ru: 'Оплачен' },
+  cancelled: { uz: 'Bekor qilingan', ru: 'Отменён' },
+};
+const orderStatusLabel = (status: Order['status'], lang: Language): string => {
+  const entry = ORDER_STATUS_LABELS[status];
+  return entry ? (lang === 'ru' ? entry.ru : entry.uz) : String(status);
+};
+
+/** Avvalgi versiyalar (va ba'zi kirish oqimlari) qo'ygan soxta telefon raqamlari — haqiqiy qiymat emas */
+const PLACEHOLDER_PHONES = new Set(['+998 90 777 00 00', '+998 90 123 45 67', '+998 94 333 55 22']);
+const isBlankOrPlaceholderPhone = (phone?: string | null): boolean => !phone || PLACEHOLDER_PHONES.has(phone.trim());
+
+/** Serverdan kelgan profil: rol/admin belgisi faqat server sessiyasidan olinadi, profil jadvalidan emas */
+const stripRoleFields = (profile: User): Partial<User> => {
+  const { isAdmin: _a, role: _r, ...rest } = profile;
+  return rest;
+};
+
+/** Mahsulotni savatga qo'shish mumkin bo'lgan maksimal soni (qoldiq noma'lum bo'lsa — cheklovsiz) */
+const maxQtyFor = (product: Product): number =>
+  typeof product.stockCount === 'number' && Number.isFinite(product.stockCount) ? Math.max(0, product.stockCount) : Infinity;
 
 export const INITIAL_DEBTORS: DebtorRecord[] = [
   {
@@ -475,7 +503,13 @@ export const useStore = create<StoreState>()(
         );
 
         try {
-          await saveProductToSupabase(newProduct);
+          const res = await saveProductToSupabase(newProduct);
+          if (!res.success) {
+            get().addToast(
+              get().language === 'ru' ? `Товар не сохранён на сервере: ${res.error || 'ошибка'}` : `Mahsulot serverga saqlanmadi: ${res.error || 'xatolik'}`,
+              'error'
+            );
+          }
         } catch (e) {
           console.warn("Supabase addProduct warning:", e);
         }
@@ -493,7 +527,13 @@ export const useStore = create<StoreState>()(
         );
 
         try {
-          await updateProductInSupabase(productId, updates);
+          const res = await updateProductInSupabase(productId, updates);
+          if (!res.success) {
+            get().addToast(
+              get().language === 'ru' ? `Изменения не сохранены на сервере: ${res.error || 'ошибка'}` : `O'zgarishlar serverga saqlanmadi: ${res.error || 'xatolik'}`,
+              'error'
+            );
+          }
         } catch (e) {
           console.warn("Supabase updateProduct warning:", e);
         }
@@ -509,7 +549,13 @@ export const useStore = create<StoreState>()(
         );
 
         try {
-          await deleteProductFromSupabase(productId);
+          const res = await deleteProductFromSupabase(productId);
+          if (!res.success) {
+            get().addToast(
+              get().language === 'ru' ? `Товар не удалён на сервере: ${res.error || 'ошибка'}` : `Mahsulot serverdan o'chirilmadi: ${res.error || 'xatolik'}`,
+              'error'
+            );
+          }
         } catch (e) {
           console.warn("Supabase deleteProduct warning:", e);
         }
@@ -547,39 +593,52 @@ export const useStore = create<StoreState>()(
           return;
         }
 
-        set((state) => {
-          const existingIndex = state.cart.findIndex((item) => item.product.id === product.id);
-          let updatedCart: CartItem[];
-          const addQty = typeof quantity === 'number' && quantity > 0 ? quantity : 1;
+        const ru = get().language === 'ru';
+        const addQty = typeof quantity === 'number' && Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
+        const maxQty = maxQtyFor(product);
+        const cart = get().cart;
+        const existingIndex = cart.findIndex((item) => item.product.id === product.id);
+        const currentQty = existingIndex > -1 ? cart[existingIndex].quantity : 0;
+        const nextQty = Math.min(currentQty + addQty, maxQty);
+        const stockLimitMsg = ru ? `В наличии только ${maxQty} шт.` : `Omborda faqat ${maxQty} dona mavjud`;
 
-          if (existingIndex > -1) {
-            // Mavjud elementni joyida o'zgartirmasdan yangi obyekt yaratamiz (aks holda
-            // selector'lar o'zgarishni sezmay, komponentlar qayta chizilmaydi)
-            updatedCart = state.cart.map((item, idx) =>
-              idx === existingIndex
-                ? { ...item, quantity: item.quantity + addQty, selectedInstallmentMonths: months, purchaseType }
-                : item
-            );
-          } else {
-            updatedCart = [
-              ...state.cart,
-              {
-                product,
-                quantity: addQty,
-                selectedInstallmentMonths: months,
-                purchaseType,
-              },
-            ];
-          }
+        if (nextQty <= currentQty) {
+          // Omborda boshqa dona qolmagan — savatdagi son o'zgarmaydi
+          get().addToast(stockLimitMsg, 'warning');
+          return;
+        }
 
-          const cleanTitle = product.title?.trim() || (get().language === 'ru' ? 'Товар' : 'Tovar');
-          const displayTitle = cleanTitle.length > 32 ? `${cleanTitle.slice(0, 32)}...` : cleanTitle;
-          get().addToast(
-            get().language === 'ru' ? `«${displayTitle}» добавлен в корзину!` : `«${displayTitle}» savatchaga qo'shildi!`,
-            'success'
+        let updatedCart: CartItem[];
+        if (existingIndex > -1) {
+          // Mavjud elementni joyida o'zgartirmasdan yangi obyekt yaratamiz (aks holda
+          // selector'lar o'zgarishni sezmay, komponentlar qayta chizilmaydi)
+          updatedCart = cart.map((item, idx) =>
+            idx === existingIndex
+              ? { ...item, product, quantity: nextQty, selectedInstallmentMonths: months, purchaseType }
+              : item
           );
-          return { cart: updatedCart, isCartOpen: false };
-        });
+        } else {
+          updatedCart = [
+            ...cart,
+            {
+              product,
+              quantity: nextQty,
+              selectedInstallmentMonths: months,
+              purchaseType,
+            },
+          ];
+        }
+        set({ cart: updatedCart, isCartOpen: false });
+
+        const cleanTitle = product.title?.trim() || (ru ? 'Товар' : 'Tovar');
+        const displayTitle = cleanTitle.length > 32 ? `${cleanTitle.slice(0, 32)}...` : cleanTitle;
+        get().addToast(
+          ru ? `«${displayTitle}» добавлен в корзину!` : `«${displayTitle}» savatchaga qo'shildi!`,
+          'success'
+        );
+        if (nextQty < currentQty + addQty) {
+          get().addToast(stockLimitMsg, 'warning');
+        }
       },
 
       removeFromCart: (productId) => {
@@ -589,13 +648,31 @@ export const useStore = create<StoreState>()(
       },
 
       updateQuantity: (productId, quantity) => {
-        if (quantity <= 0) {
+        if (!Number.isFinite(quantity)) return;
+        const qty = Math.floor(quantity);
+        if (qty <= 0) {
+          get().removeFromCart(productId);
+          return;
+        }
+        const item = get().cart.find((i) => i.product.id === productId);
+        if (!item) return;
+        // Joriy katalogdagi qoldiq (savatdagi nusxa eskirgan bo'lishi mumkin)
+        const fresh = get().products.find((p) => p.id === productId) || item.product;
+        const maxQty = maxQtyFor(fresh);
+        const capped = Math.min(qty, maxQty);
+        if (capped < qty) {
+          get().addToast(
+            get().language === 'ru' ? `В наличии только ${maxQty} шт.` : `Omborda faqat ${maxQty} dona mavjud`,
+            'warning'
+          );
+        }
+        if (capped <= 0) {
           get().removeFromCart(productId);
           return;
         }
         set((state) => ({
-          cart: state.cart.map((item) =>
-            item.product.id === productId ? { ...item, quantity } : item
+          cart: state.cart.map((i) =>
+            i.product.id === productId ? { ...i, quantity: capped } : i
           ),
         }));
       },
@@ -829,23 +906,21 @@ export const useStore = create<StoreState>()(
           return;
         }
 
-        set((state) => {
-          const exists = state.favorites.includes(productId);
-          const updated = exists
+        const state = get();
+        const exists = state.favorites.includes(productId);
+        set({
+          favorites: exists
             ? state.favorites.filter((id) => id !== productId)
-            : [...state.favorites, productId];
-
-          const product = state.products.find((p) => p.id === productId);
-          if (product) {
-            get().addToast(
-              exists
-                ? (state.language === 'ru' ? 'Удалено из избранного' : "Sevimlilardan o'chirildi")
-                : (state.language === 'ru' ? 'Добавлено в избранное' : "Sevimlilarga qo'shildi"),
-              'info'
-            );
-          }
-          return { favorites: updated };
+            : [...state.favorites, productId],
         });
+        if (state.products.some((p) => p.id === productId)) {
+          get().addToast(
+            exists
+              ? (state.language === 'ru' ? 'Удалено из избранного' : "Sevimlilardan o'chirildi")
+              : (state.language === 'ru' ? 'Добавлено в избранное' : "Sevimlilarga qo'shildi"),
+            'info'
+          );
+        }
       },
 
       isFavorite: (productId) => {
@@ -857,13 +932,15 @@ export const useStore = create<StoreState>()(
       addOrder: async (order: Order, opts?: { phoneVerification?: string; tgInitData?: string }) => {
         // Avval server: u summani qayta hisoblaydi va mos kelmasa buyurtmani rad etadi.
         // Rad etilsa — mahalliy holat (keshbek, promokod, qoldiq) o'zgartirilmaydi va xato tashlanadi.
-        // Tarmoq/server xatosida esa avvalgidek buyurtma qurilmada saqlanadi.
+        // Tarmoq/server xatosida ham xato tashlanadi (code: network_error / server_error).
+        // courierOtp kabi faqat mijozga tegishli maydonlar serverga yuborilmaydi (payload aniq maydonlardan tuziladi).
         const saveResult = await saveOrderToSupabase({
           contractNumber: order.contractNumber,
           customerName: order.customerName,
           pinfl: order.pinfl || '',
           phone: order.customerPhone,
-          city: 'Toshkent',
+          // Buyurtmaning o'z shahri/viloyati (Checkout uzatsa), aks holda profil yoki tanlangan shahar
+          city: (order as any).city || (order as any).region || get().user?.city || get().selectedCity || 'Toshkent',
           address: order.deliveryAddress,
           totalPrice: order.totalPrice,
           monthlyPayment: order.monthlyPayment,
@@ -886,6 +963,16 @@ export const useStore = create<StoreState>()(
           const err: any = new Error(saveResult.error || 'order_rejected');
           err.orderRejected = true;
           err.code = saveResult.error;
+          err.details = saveResult.details;
+          throw err;
+        }
+        // Tarmoq uzilishi yoki server xatosi: buyurtma serverga yetmagan — uni "qabul qilindi" deb
+        // qurilmada saqlamaymiz (admin uni ko'rmaydi), Checkout xato ko'rsatishi uchun rad etamiz
+        if (!saveResult.success) {
+          const isNetwork = !saveResult.status;
+          const err: any = new Error(isNetwork ? 'network_error' : (saveResult.error || 'server_error'));
+          err.orderRejected = true;
+          err.code = isNetwork ? 'network_error' : (saveResult.error || 'server_error');
           err.details = saveResult.details;
           throw err;
         }
@@ -1055,18 +1142,38 @@ export const useStore = create<StoreState>()(
           ),
         }));
         if (order?.contractNumber) {
-          updateOrderStatusInSupabase(order.contractNumber, newStatus).catch(() => {});
+          const prevStatus = order.status;
+          updateOrderStatusInSupabase(order.contractNumber, newStatus)
+            .catch(() => false)
+            .then((ok) => {
+              if (ok) return;
+              // Serverga yozilmadi — mahalliy holatni qaytaramiz (aks holda admin noto'g'ri holatni ko'radi)
+              set((state) => ({
+                orders: state.orders.map((o) =>
+                  o.id === orderId && o.status === newStatus ? { ...o, status: prevStatus } : o
+                ),
+              }));
+              get().addToast(
+                get().language === 'ru'
+                  ? 'Не удалось сохранить статус заказа на сервере'
+                  : "Buyurtma holatini serverga saqlab bo'lmadi",
+                'error'
+              );
+            });
         }
         get().addNotification({
           titleUz: `Buyurtma #${order?.contractNumber || orderId} holati yangilandi`,
           titleRu: `Статус заказа #${order?.contractNumber || orderId} обновлён`,
-          bodyUz: `Yangi holat: ${newStatus}`,
-          bodyRu: `Новый статус: ${newStatus}`,
+          bodyUz: `Yangi holat: ${orderStatusLabel(newStatus, 'uz')}`,
+          bodyRu: `Новый статус: ${orderStatusLabel(newStatus, 'ru')}`,
           type: 'order',
           link: '/profile',
         });
+        const lang = get().language;
         get().addToast(
-          get().language === 'ru' ? `Статус заявки обновлён: ${newStatus}` : `Ariza holati yangilandi: ${newStatus}`,
+          lang === 'ru'
+            ? `Статус заявки обновлён: ${orderStatusLabel(newStatus, lang)}`
+            : `Ariza holati yangilandi: ${orderStatusLabel(newStatus, lang)}`,
           'info'
         );
       },
@@ -1077,7 +1184,16 @@ export const useStore = create<StoreState>()(
           orders: state.orders.filter((o) => o.id !== orderId),
         }));
         if (order?.contractNumber) {
-          deleteOrderFromSupabase(order.contractNumber).catch(() => {});
+          deleteOrderFromSupabase(order.contractNumber)
+            .catch(() => false)
+            .then((ok) => {
+              // Faqat admin uchun xabar: mijoz uchun server o'chirishga ruxsat bermaydi (mahalliy yashirish)
+              if (ok || !get().user?.isAdmin) return;
+              get().addToast(
+                get().language === 'ru' ? 'Не удалось удалить заказ на сервере' : "Buyurtmani serverdan o'chirib bo'lmadi",
+                'error'
+              );
+            });
         }
         get().addToast(
           get().language === 'ru' ? 'Заявка удалена' : "Ariza o'chirildi",
@@ -1088,7 +1204,7 @@ export const useStore = create<StoreState>()(
       clearAllOrders: () => {
         set({ orders: [] });
         get().addToast(
-          get().language === 'ru' ? 'История заказов очищена (0)' : "Barcha test buyurtmalar tozalandi (0 ta)",
+          get().language === 'ru' ? 'История заказов очищена' : 'Buyurtmalar tarixi tozalandi',
           'info'
         );
       },
@@ -1256,13 +1372,13 @@ export const useStore = create<StoreState>()(
 
       loginWithEmail: async (email: string, password: string) => {
         const cleanEmail = email.trim().toLowerCase();
-        const res = await authenticateWithSupabase(cleanEmail, password);
+        const res = await authenticateWithSupabase(cleanEmail, password, get().language);
 
         if (res.success) {
           const isAdmin = res.isAdmin;
 
           // 1. Supabase bulutidan foydalanuvchi profilini yuklash
-          let cloudProfile = await fetchUserProfileFromSupabase(cleanEmail);
+          const cloudProfile = await fetchUserProfileFromSupabase(cleanEmail).catch(() => null);
 
           // 2. Agar bulutda hali yo'q bo'lsa, lokal keshdan tekshiramiz
           let savedProfile: Partial<User> | null = null;
@@ -1273,9 +1389,10 @@ export const useStore = create<StoreState>()(
 
           const userObj: User = {
             id: cloudProfile?.id || res.user?.id || `usr-${Date.now()}`,
-            fullName: cloudProfile?.fullName || savedProfile?.fullName || (isAdmin ? "Otabek Jo'rayev" : cleanEmail.split('@')[0]),
+            fullName: cloudProfile?.fullName || savedProfile?.fullName || (isAdmin ? 'Administrator' : cleanEmail.split('@')[0]),
             email: cleanEmail,
-            phone: cloudProfile?.phone || savedProfile?.phone || '+998 90 777 00 00',
+            // Soxta raqam qo'yilmaydi: u checkout'da oldindan to'ldirilib, SMS kod begona raqamga ketardi
+            phone: [cloudProfile?.phone, savedProfile?.phone].find((ph) => !isBlankOrPlaceholderPhone(ph)) || '',
             address: cloudProfile?.address || savedProfile?.address || '',
             city: cloudProfile?.city || savedProfile?.city || 'Toshkent',
             passportOrPinfl: cloudProfile?.passportOrPinfl || savedProfile?.passportOrPinfl || '',
@@ -1290,13 +1407,26 @@ export const useStore = create<StoreState>()(
             loyaltyCardNumber: undefined,
           };
 
-          set({ user: userObj, isAuthOpen: false, cashbackTransactions: [] });
+          // Boshqa hisobdan (chiqmasdan) kirilgan bo'lsa — oldingi foydalanuvchining buyurtmalarini qoldirmaymiz
+          const previousEmail = get().user?.email?.toLowerCase();
+          set({
+            user: userObj,
+            isAuthOpen: false,
+            cashbackTransactions: [],
+            ...(previousEmail !== cleanEmail ? { orders: [] } : {}),
+          });
+          // Javob kelguncha foydalanuvchi chiqib ketgan yoki boshqa hisobga kirgan bo'lsa — natija tashlanadi
+          const stillSameUser = () => get().user?.email?.toLowerCase() === cleanEmail;
           fetchMyCashbackHistory()
-            .then((history) => { if (history) set({ cashbackTransactions: history }); })
+            .then((history) => { if (history && stillSameUser()) set({ cashbackTransactions: history }); })
             .catch(() => {});
           if (!isAdmin) {
             fetchOrdersFromSupabase(true)
-              .then((mine) => { if (mine.length > 0) set({ orders: mine }); })
+              .then((mine) => {
+                if (mine.length === 0 || !stillSameUser()) return;
+                const known = new Set(mine.map((o) => o.contractNumber));
+                set((state) => ({ orders: [...mine, ...state.orders.filter((o) => !known.has(o.contractNumber))] }));
+              })
               .catch(() => {});
           }
 
@@ -1307,7 +1437,7 @@ export const useStore = create<StoreState>()(
             get().addToast(
               get().language === 'ru'
                 ? 'Добро пожаловать, Администратор! Админ-панель открыта'
-                : "Xush kelibsiz Administrator Otabek Jo'rayev! Admin panel ochildi",
+                : 'Xush kelibsiz, Administrator! Admin panel ochildi',
               'success'
             );
             set({ activePage: 'admin' });
@@ -1340,7 +1470,25 @@ export const useStore = create<StoreState>()(
           // Shu orada boshqa foydalanuvchi kirgan bo'lsa — natijani tashlab yuboramiz
           if (get().user?.email !== u.email) return;
           const patch: Partial<StoreState> = {};
-          if (profile) patch.user = { ...get().user!, cashbackBalance: profile.cashbackBalance };
+          if (profile) {
+            const cur = get().user!;
+            // Keshbek/limit — serverdan; shaxsiy maydonlar faqat qurilmada bo'sh (yoki soxta) bo'lsa to'ldiriladi
+            // (Google/Telegram orqali kirganda profil ma'lumotlari aks holda hech qachon yuklanmasdi)
+            patch.user = {
+              ...cur,
+              cashbackBalance: profile.cashbackBalance,
+              scoringLimit: profile.scoringLimit || cur.scoringLimit || 0,
+              usedLimit: profile.usedLimit || cur.usedLimit || 0,
+              fullName: cur.fullName || profile.fullName,
+              phone: isBlankOrPlaceholderPhone(cur.phone)
+                ? (isBlankOrPlaceholderPhone(profile.phone) ? '' : profile.phone)
+                : cur.phone,
+              address: cur.address || profile.address,
+              city: cur.city || profile.city,
+              passportOrPinfl: cur.passportOrPinfl || profile.passportOrPinfl,
+              avatarUrl: cur.avatarUrl || profile.avatarUrl,
+            };
+          }
           if (history) patch.cashbackTransactions = history;
           if (mine.length > 0) {
             const known = new Set(mine.map((o) => o.contractNumber));
@@ -1367,8 +1515,7 @@ export const useStore = create<StoreState>()(
             keysToRemove.forEach((k) => localStorage.removeItem(k));
           } catch (e) {}
         }
-        signOutFromSupabase();
-        const wasAdmin = Boolean(get().user?.isAdmin);
+        void signOutFromSupabase();
         set({
           user: null,
           activePage: 'home',
@@ -1385,16 +1532,37 @@ export const useStore = create<StoreState>()(
         );
       },
 
-      updateUserProfile: (updates: Partial<User>) => {
+      updateUserProfile: (updates: Partial<User>, opts?: { silent?: boolean }) => {
         const currentUser = get().user;
         if (!currentUser) return;
-        const updatedUser = { ...currentUser, ...updates };
+        // Rol, keshbek va limitlarni faqat server belgilaydi — profil tahriri ularni o'zgartirmaydi
+        const {
+          isAdmin: _isAdmin,
+          role: _role,
+          cashbackBalance: _cb,
+          scoringLimit: _sl,
+          usedLimit: _ul,
+          email: _email,
+          id: _id,
+          ...safeUpdates
+        } = updates;
+        const updatedUser = { ...currentUser, ...safeUpdates };
         set({ user: updatedUser });
 
-        // Supabase bulutli bazasiga to'g'ridan-to'g'ri saqlash
-        saveUserProfileToSupabase(updatedUser).catch((e) => {
-          console.warn("Supabase saveUserProfile error:", e);
-        });
+        // Supabase bulutli bazasiga saqlash: muvaffaqiyatsiz bo'lsa foydalanuvchini ogohlantiramiz
+        saveUserProfileToSupabase(updatedUser)
+          .then((res) => {
+            if (res.success || get().user?.email !== updatedUser.email) return;
+            get().addToast(
+              get().language === 'ru'
+                ? 'Профиль сохранён на устройстве, но не синхронизирован с сервером'
+                : "Profil qurilmada saqlandi, lekin serverga yuborilmadi",
+              'warning'
+            );
+          })
+          .catch((e) => {
+            console.warn("Supabase saveUserProfile error:", e);
+          });
 
         // Alohida lokal zaxiraga ham ishonchli saqlash
         try {
@@ -1408,10 +1576,12 @@ export const useStore = create<StoreState>()(
           console.error("Local storage error:", e);
         }
 
-        get().addToast(
-          get().language === 'ru' ? 'Данные профиля успешно сохранены!' : "Profil ma'lumotlari muvaffaqiyatli saqlandi!",
-          'success'
-        );
+        if (!opts?.silent) {
+          get().addToast(
+            get().language === 'ru' ? 'Данные профиля успешно сохранены!' : "Profil ma'lumotlari muvaffaqiyatli saqlandi!",
+            'success'
+          );
+        }
       },
 
       // Supabase Connection Status & Real-time Orders Sync
@@ -1425,16 +1595,22 @@ export const useStore = create<StoreState>()(
         const localUser = get().user;
         if (localUser) {
           const serverSession = await fetchServerSession();
-          if (!serverSession) {
-            // Admin sessiyasi tugagan bo'lsa, qurilmada qolgan mijozlar buyurtmalarini ham tozalaymiz
-            set(localUser.isAdmin ? { user: null, orders: [] } : { user: null });
-          } else {
-            const isAdmin = serverSession.role === 'admin';
-            if (Boolean(localUser.isAdmin) !== isAdmin || localUser.email?.toLowerCase() !== serverSession.email) {
-              set({
-                user: { ...localUser, email: serverSession.email, isAdmin, role: isAdmin ? 'admin' : 'user' },
-                ...(localUser.isAdmin && !isAdmin ? { orders: [] } : {}),
-              });
+          // Tekshiruv paytida foydalanuvchi o'zi chiqqan yoki qayta kirgan bo'lsa — eski natijani qo'llamaymiz
+          const current = get().user;
+          if (current && current.email === localUser.email) {
+            if (!serverSession) {
+              // Sessiya tugagan: buyurtmalar (PINFL, telefon, manzil) va keshbek tarixi serverda saqlanadi va
+              // keyingi kirishda tiklanadi — ularni shu qurilmada keyingi foydalanuvchiga qoldirmaymiz
+              set({ user: null, orders: [], cashbackTransactions: [], appliedPromoCode: null, useCashbackInCheckout: false });
+            } else {
+              const isAdmin = serverSession.role === 'admin';
+              const emailChanged = localUser.email?.toLowerCase() !== serverSession.email;
+              if (Boolean(localUser.isAdmin) !== isAdmin || emailChanged) {
+                set({
+                  user: { ...current, email: serverSession.email, isAdmin, role: isAdmin ? 'admin' : 'user' },
+                  ...((localUser.isAdmin && !isAdmin) || emailChanged ? { orders: [], cashbackTransactions: [] } : {}),
+                });
+              }
             }
           }
         }
@@ -1444,9 +1620,10 @@ export const useStore = create<StoreState>()(
             // 1. Orders (faqat admin uchun serverdan keladi; oddiy foydalanuvchida o'z qurilmasidagi buyurtmalar qoladi)
             // Admin — barcha buyurtmalar; mijoz — serverdagi o'z buyurtmalari (qurilmada hali yuborilmagan
             // buyurtmalar bo'lsa, ular ham saqlanib qoladi)
-            const isAdminUser = Boolean(get().user?.isAdmin);
-            const remoteOrders = get().user ? await fetchOrdersFromSupabase(!isAdminUser) : [];
-            if (remoteOrders && remoteOrders.length > 0) {
+            const ordersOwner = get().user;
+            const isAdminUser = Boolean(ordersOwner?.isAdmin);
+            const remoteOrders = ordersOwner ? await fetchOrdersFromSupabase(!isAdminUser) : [];
+            if (remoteOrders && remoteOrders.length > 0 && get().user?.email === ordersOwner?.email) {
               if (isAdminUser) {
                 set({ orders: remoteOrders });
               } else {
@@ -1482,10 +1659,12 @@ export const useStore = create<StoreState>()(
             const currentUser = get().user;
             if (currentUser?.email) {
               const cloudProfile = await fetchUserProfileFromSupabase(currentUser.email);
-              if (cloudProfile) {
-                set({ user: { ...currentUser, ...cloudProfile } });
+              // Kutish paytida chiqilgan bo'lsa foydalanuvchini qayta "kiritib" qo'ymaslik uchun joriy holat bilan birlashtiramiz
+              const latest = get().user;
+              if (cloudProfile && latest && latest.email === currentUser.email) {
+                set({ user: { ...latest, ...stripRoleFields(cloudProfile) } });
                 const history = await fetchMyCashbackHistory();
-                if (history) set({ cashbackTransactions: history });
+                if (history && get().user?.email === currentUser.email) set({ cashbackTransactions: history });
               }
             }
 
@@ -1514,7 +1693,8 @@ export const useStore = create<StoreState>()(
                 const u = get().user;
                 if (u?.email) {
                   const p = await fetchUserProfileFromSupabase(u.email);
-                  if (p) set({ user: { ...u, ...p } });
+                  const latest = get().user;
+                  if (p && latest && latest.email === u.email) set({ user: { ...latest, ...stripRoleFields(p) } });
                 }
               }
             });
@@ -1557,10 +1737,11 @@ export const useStore = create<StoreState>()(
         }
         const product = products.find(p => p.id === productId);
         set({ comparisonList: [...comparisonList, productId] });
+        const ru = get().language === 'ru';
+        const title = product?.title?.trim() || (ru ? 'Товар' : 'Mahsulot');
+        const shortTitle = title.length > 25 ? `${title.slice(0, 25)}...` : title;
         get().addToast(
-          get().language === 'ru'
-            ? `"${product?.title.slice(0, 25)}..." добавлен к сравнению`
-            : `"${product?.title.slice(0, 25)}..." taqqoslashga qo'shildi`,
+          ru ? `"${shortTitle}" добавлен к сравнению` : `"${shortTitle}" taqqoslashga qo'shildi`,
           'success'
         );
       },
@@ -1651,28 +1832,8 @@ export const useStore = create<StoreState>()(
       },
 
       // User Cards & Auto-Debit
-      userCards: [
-        {
-          id: 'card-uzcard-1',
-          cardNumber: '8600 •••• •••• 4912',
-          cardHolder: "OTABEK JURAYEV",
-          expiryDate: '08/28',
-          cardType: 'uzcard',
-          isAutoDebitEnabled: true,
-          isDefault: true,
-          balance: 4250000,
-        },
-        {
-          id: 'card-humo-2',
-          cardNumber: '9860 •••• •••• 7741',
-          cardHolder: "OTABEK JURAYEV",
-          expiryDate: '12/29',
-          cardType: 'humo',
-          isAutoDebitEnabled: false,
-          isDefault: false,
-          balance: 1890000,
-        }
-      ],
+      // Avval har bir mijozga boshqa shaxs nomidagi demo kartalar (soxta balans bilan) ko'rsatilardi
+      userCards: [],
       addUserCard: (card) => {
         const newCard: UserCard = {
           ...card,
@@ -1718,30 +1879,19 @@ export const useStore = create<StoreState>()(
       closeOrderTracking: () => set({ isOrderTrackingOpen: false }),
 
       // Jamg'arma Karta & Keshbek
-      cashbackTransactions: [
-        {
-          id: 'tx-init-1',
-          type: 'earned',
-          amount: 150000,
-          date: '2026-10-15T12:00:00Z',
-          description: "ELRIZO Nasiya xarididan 1% keshbek",
-        },
-        {
-          id: 'tx-init-2',
-          type: 'earned',
-          amount: 50000,
-          date: '2026-10-18T09:30:00Z',
-          description: "Do'stni taklif qilganlik uchun referal bonus",
-        }
-      ],
+      // Keshbek tarixi faqat serverdan keladi (avval demo yozuvlar har bir yangi mijozga ko'rinardi)
+      cashbackTransactions: [],
       useCashbackInCheckout: false,
       setUseCashbackInCheckout: (val: boolean) => set({ useCashbackInCheckout: val }),
       toggleUseCashbackInCheckout: () => set((state) => ({ useCashbackInCheckout: !state.useCashbackInCheckout })),
       getCashbackDiscount: () => {
-        const { user, useCashbackInCheckout, getCartTotal } = get();
-        if (!useCashbackInCheckout || !user || !user.cashbackBalance) return 0;
-        const maxUsable = Math.floor(getCartTotal() * 0.3);
-        return Math.min(user.cashbackBalance, maxUsable);
+        const { user, useCashbackInCheckout, getCartTotal, getDiscountAmount } = get();
+        if (!useCashbackInCheckout || !user || !user.cashbackBalance || user.cashbackBalance <= 0) return 0;
+        const total = getCartTotal();
+        // Server qoidasi: subtotalning 30% gacha. Promokoddan keyin qolgan summadan oshsa, ortiqcha
+        // keshbek behuda yechilib ketardi (yakuniy summa baribir 0 dan past bo'lmaydi)
+        const maxUsable = Math.min(Math.floor(total * 0.3), Math.max(0, total - getDiscountAmount()));
+        return Math.max(0, Math.min(Math.floor(user.cashbackBalance), maxUsable));
       },
       addCashback: (amount: number, description: string, orderId?: string) => {
         const tx: CashbackTransaction = {
@@ -1873,6 +2023,18 @@ export const useStore = create<StoreState>()(
               return p;
             });
           }
+          // Savatdagi mahsulot nusxalari ham yangilangan katalogdan olinadi: aks holda eskirgan narx
+          // bilan yuborilgan buyurtmani server rad etardi; noto'g'ri miqdorlar tozalanadi
+          if (Array.isArray(state.cart)) {
+            const byId = new Map((state.products || []).map((p) => [p.id, p]));
+            state.cart = state.cart
+              .filter((item) => item && item.product && item.product.id)
+              .map((item) => {
+                const fresh = byId.get(item.product.id);
+                const qty = Number.isFinite(item.quantity) && item.quantity > 0 ? Math.floor(item.quantity) : 1;
+                return fresh ? { ...item, product: fresh, quantity: qty } : { ...item, quantity: qty };
+              });
+          }
           // Admin tekshiruv uchun ochgan barcha sinov buyurtmalarini bir marta tozalash
           if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
             const hasReset = localStorage.getItem('elrizo_admin_test_orders_cleared_v3');
@@ -1905,13 +2067,14 @@ export const useStore = create<StoreState>()(
                 const saved = JSON.parse(raw);
                 if (saved.fullName) state.user.fullName = saved.fullName;
                 if (saved.avatarUrl) state.user.avatarUrl = saved.avatarUrl;
-                if (saved.phone) state.user.phone = saved.phone;
+                if (saved.phone && !isBlankOrPlaceholderPhone(saved.phone)) state.user.phone = saved.phone;
                 if (saved.address) state.user.address = saved.address;
                 if (saved.city) state.user.city = saved.city;
                 if (saved.passportOrPinfl) state.user.passportOrPinfl = saved.passportOrPinfl;
-                if (typeof saved.cashbackBalance === 'number') state.user.cashbackBalance = saved.cashbackBalance;
-                if (typeof saved.scoringLimit === 'number') state.user.scoringLimit = saved.scoringLimit;
-                if (typeof saved.usedLimit === 'number') state.user.usedLimit = saved.usedLimit;
+                // Keshbek balansi va limitlar bu eskirgan keshdan tiklanmaydi — ular faqat serverdan keladi
+              }
+              if (isBlankOrPlaceholderPhone(state.user.phone)) {
+                state.user.phone = '';
               }
             } catch (e) {}
           }
@@ -1955,3 +2118,14 @@ export const useStore = create<StoreState>()(
     }
   )
 );
+
+// Bir hisobdan chiqmasdan boshqasiga o'tilganda (Google/Telegram/email — qaysi oqim bo'lmasin) oldingi
+// foydalanuvchining buyurtmalari va keshbek tarixi yangi foydalanuvchiga ko'rinib qolmasligi kerak.
+// Yangi hisob ma'lumotlari keyin syncAccountFromServer orqali serverdan yuklanadi.
+useStore.subscribe((state, prev) => {
+  const prevEmail = prev.user?.email?.toLowerCase();
+  const nextEmail = state.user?.email?.toLowerCase();
+  if (prevEmail && nextEmail && prevEmail !== nextEmail) {
+    useStore.setState({ orders: [], cashbackTransactions: [], appliedPromoCode: null, useCashbackInCheckout: false });
+  }
+});

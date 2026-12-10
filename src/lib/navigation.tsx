@@ -35,13 +35,11 @@ export function useNavigate() {
 
 export function useLocation() {
   const pathname = useNextPathname() || '/';
-  const [search, setSearch] = React.useState('');
-
-  React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setSearch(window.location.search || '');
-    }
-  }, [pathname]);
+  // Next'ning searchParams'i router.push/replace va orqaga/oldinga o'tishda ham yangilanadi;
+  // avvalgi window.location.search faqat pathname o'zgarganda o'qilardi (?q=... o'zgarishi ko'rinmasdi).
+  const nextSearchParams = useNextSearchParams();
+  const query = nextSearchParams?.toString() || '';
+  const search = query ? `?${query}` : '';
 
   return useMemo(
     () => ({
@@ -49,7 +47,7 @@ export function useLocation() {
       search,
       hash: typeof window !== 'undefined' ? window.location.hash : '',
       state: null,
-      key: pathname,
+      key: pathname + search,
     }),
     [pathname, search]
   );

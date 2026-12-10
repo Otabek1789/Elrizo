@@ -1,8 +1,8 @@
 // Telegram orqali kirish: 2-bosqich — kodni tekshirib, server sessiyasini ochish.
 import {
   ADMIN_EMAIL,
-  ADMIN_TG_USERNAMES,
   createSession,
+  isAdminTelegramLogin,
   jsonWithSession,
   readTelegramChallenge,
   verifyTelegramChallenge,
@@ -35,7 +35,8 @@ export async function POST(req: Request) {
     return Response.json({ ok: false, error: 'too_many_attempts' }, { status: 429 });
   }
 
-  const isAdminUsername = ADMIN_TG_USERNAMES.includes(ch.username);
+  // Admin: username ro'yxatda VA kod administrator chatiga yuborilgan bo'lishi shart
+  const isAdminUsername = isAdminTelegramLogin(ch.username, ch.chatId);
   const result = verifyTelegramChallenge(challenge, code);
   const adminByPassword = !result.ok && isAdminUsername && checkAdminPassword(code);
 

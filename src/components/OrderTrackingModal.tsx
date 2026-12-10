@@ -20,6 +20,7 @@ import { useTranslation } from '../utils/translations';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
 import { formatPrice } from '../utils/calculator';
 import { OrderQrCode } from './OrderQrCode';
+import type { Order, Product } from '../types';
 
 interface TrackingStatusStep {
   title: string;
@@ -51,6 +52,10 @@ interface MockOrderTrackingData {
   courierPhone?: string;
   estimatedDelivery?: string;
   pickupOtp?: string;
+  /** Haqiqiy buyurtma: to'lov turi, holati va yaratilgan sanasi (shartnoma uchun) */
+  paymentMode?: Order['paymentMode'];
+  status?: Order['status'];
+  createdAtIso?: string;
 }
 
 const STEP_TRANSLATIONS: Record<string, { titleRu: string; descRu: string }> = {
@@ -65,6 +70,8 @@ const STEP_TRANSLATIONS: Record<string, { titleRu: string; descRu: string }> = {
   'Yetkazib berish': { titleRu: 'Доставка', descRu: 'Курьер в пути' },
   'Shartnoma rasmiylashtirildi': { titleRu: 'Договор оформлен', descRu: 'Код договора принят' },
   'Viloyatga jo\'natildi': { titleRu: 'Отправлено в регион', descRu: 'Направлено на региональный склад' },
+  'Buyurtma tasdiqlandi': { titleRu: 'Заказ подтверждён', descRu: 'Оформлен с полной оплатой' },
+  'Bekor qilindi': { titleRu: 'Отменён', descRu: 'Заказ был отменён' },
 };
 
 // Demo buyurtmalardagi o'zbekcha matnlarning ruscha tarjimasi (sana/manzil/kuryer)
@@ -150,12 +157,97 @@ const DEMO_ORDERS: Record<string, MockOrderTrackingData> = {
   }
 };
 
+// Haqiqiy buyurtmani ko'rinish ma'lumotiga aylantirish. Har renderda joriy til bilan chaqiriladi —
+// til almashtirilganda matnlar ham yangilanadi (avval qidiruv paytidagi tilda "qotib" qolardi).
+const buildTrackingFromOrder = (
+  realOrder: Order,
+  language: string,
+  products: Product[]
+): MockOrderTrackingData => {
+  const ru = language === 'ru';
+  const isCancelled = realOrder.status === 'cancelled';
+  const isApproved = realOrder.status === 'scoring_approved' || realOrder.status === 'processing' || realOrder.status === 'delivered' || realOrder.status === 'paid';
+  const isDelivered = realOrder.status === 'delivered' || realOrder.status === 'paid';
+  const isInstallment = realOrder.paymentMode !== 'full';
+  const months = realOrder.installmentMonths || 12;
+  const created = realOrder.createdAt ? new Date(realOrder.createdAt) : null;
+  const createdValid = created && !Number.isNaN(created.getTime()) ? created : null;
+
+  return {
+    orderNumber: realOrder.contractNumber || realOrder.id,
+    buyerName: realOrder.customerName || (ru ? 'Клиент' : 'Mijoz'),
+    buyerPhone: realOrder.customerPhone || '',
+    // Haqiqiy buyurtmada JShShIR bo'lmasa, shartnomaga soxta raqam yozilmasin
+    pinfl: realOrder.pinfl || '',
+    // Manzil buyurtmada allaqachon "Shahar, manzil" ko'rinishida saqlanadi
+    address: realOrder.deliveryAddress || '',
+    city: '',
+    date: createdValid ? createdValid.toLocaleDateString(ru ? 'ru-RU' : 'uz-UZ') : (ru ? 'Сегодня' : 'Bugun'),
+    totalAmount: realOrder.totalPrice,
+    months: isInstallment ? months : 0,
+    monthlyPayment: isInstallment ? (realOrder.monthlyPayment || Math.round(realOrder.totalPrice / months)) : 0,
+    items: realOrder.items.map((item) => {
+      const product = products.find((p) => p.id === item.productId);
+      return {
+        title: item.title,
+        quantity: item.quantity,
+        price: item.price,
+        // Buyurtma qatorida rasm saqlanmaydi — katalogdagi mahsulot rasmidan olinadi
+        image: product?.images?.[0] || '/products/placeholder.svg',
+      };
+    }),
+    currentStepIndex: isDelivered ? 4 : isApproved ? 3 : 1,
+    steps: isCancelled
+      ? [
+          { title: 'Ariza yuborildi', desc: "Scoring ko'rib chiqilmoqda", date: ru ? 'Отправлено' : 'Yuborilgan', status: 'completed' },
+          { title: 'Bekor qilindi', desc: 'Buyurtma bekor qilindi', date: '', status: 'current' },
+        ]
+      : [
+          { title: 'Ariza yuborildi', desc: "Scoring ko'rib chiqilmoqda", date: ru ? 'Отправлено' : 'Yuborilgan', status: 'completed' },
+          isInstallment
+            ? { title: 'Nasiya shartnomasi', desc: 'SMS orqali imzolangan', date: ru ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'current' }
+            : { title: 'Buyurtma tasdiqlandi', desc: "To'liq to'lov bilan rasmiylashtirildi", date: ru ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'current' },
+          { title: 'Omborda tayyorlanmoqda', desc: 'Sifat nazorati', date: ru ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'pending' },
+          { title: 'Yetkazib berish', desc: "Kuryer yo'lda", date: ru ? 'Сегодня' : 'Bugun', status: isApproved && !isDelivered ? 'current' : isDelivered ? 'completed' : 'pending' },
+          { title: 'Topshirildi', desc: 'Mijoz qabul qildi', date: isDelivered ? (ru ? 'Завершено' : 'Tugallangan') : (ru ? 'Ожидается' : 'Kutilmoqda'), status: isDelivered ? 'completed' : 'pending' },
+        ],
+    // Jonli kuryer bloki faqat buyurtma haqiqatan yetkazilayotganda ko'rsatiladi
+    courierName: isApproved && !isDelivered && !isCancelled ? 'ELRIZO Express Courier' : undefined,
+    courierPhone: '+998 71 200-45-45',
+    estimatedDelivery: ru ? 'В течение 1-2 рабочих дней' : '1-2 ish kuni ichida',
+    // Haqiqiy buyurtmada OTP bo'lmasa, soxta kod ko'rsatilmasin
+    pickupOtp: realOrder.courierOtp,
+    paymentMode: realOrder.paymentMode,
+    status: realOrder.status,
+    createdAtIso: createdValid ? createdValid.toISOString() : undefined,
+  };
+};
+
+type TrackingSource = { kind: 'demo'; key: string } | { kind: 'real'; order: Order };
+
 export const OrderTrackingModal: React.FC = () => {
-  const { isOrderTrackingOpen, closeOrderTracking, orders } = useStore();
+  const { isOrderTrackingOpen, closeOrderTracking, orders, products, addToast } = useStore();
   const { t, language } = useTranslation();
   const [searchInput, setSearchInput] = useState('');
-  const [activeOrder, setActiveOrder] = useState<MockOrderTrackingData | null>(null);
+  const [activeSource, setActiveSource] = useState<TrackingSource | null>(null);
   const [notFound, setNotFound] = useState(false);
+  // "Topilmadi" xabarida yozilayotgan matn emas, qidirilgan so'rov ko'rsatiladi
+  const [lastQuery, setLastQuery] = useState('');
+
+  const activeOrder: MockOrderTrackingData | null = !activeSource
+    ? null
+    : activeSource.kind === 'demo'
+    ? DEMO_ORDERS[activeSource.key] || null
+    : buildTrackingFromOrder(activeSource.order, language, products);
+  const fullAddress = activeOrder
+    ? [localizeDemoText(activeOrder.city, language), activeOrder.address].filter(Boolean).join(', ')
+    : '';
+  const isCancelledOrder = activeOrder?.status === 'cancelled';
+  const setDemoOrder = (key: string) => {
+    setSearchInput(key);
+    setActiveSource({ kind: 'demo', key });
+    setNotFound(false);
+  };
 
   // Escape tugmasi bilan yopish
   useEffect(() => {
@@ -176,9 +268,11 @@ export const OrderTrackingModal: React.FC = () => {
     const query = searchInput.trim().toUpperCase();
     if (!query) return;
 
+    setLastQuery(searchInput.trim());
+
     // Check predefined mock demo
     if (DEMO_ORDERS[query]) {
-      setActiveOrder(DEMO_ORDERS[query]);
+      setActiveSource({ kind: 'demo', key: query });
       setNotFound(false);
       return;
     }
@@ -192,65 +286,32 @@ export const OrderTrackingModal: React.FC = () => {
     );
 
     if (realOrder) {
-      const isApproved = realOrder.status === 'scoring_approved' || realOrder.status === 'processing' || realOrder.status === 'delivered' || realOrder.status === 'paid';
-      const isDelivered = realOrder.status === 'delivered' || realOrder.status === 'paid';
-      
-      const customOrder: MockOrderTrackingData = {
-        orderNumber: realOrder.contractNumber || realOrder.id,
-        buyerName: realOrder.customerName || (language === 'ru' ? 'Клиент' : 'Mijoz'),
-        buyerPhone: realOrder.customerPhone || '',
-        // Haqiqiy buyurtmada JShShIR bo'lmasa, shartnomaga soxta raqam yozilmasin
-        pinfl: realOrder.pinfl || '',
-        address: realOrder.deliveryAddress || (language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri'),
-        city: language === 'ru' ? 'г. Ташкент' : 'Toshkent shahri',
-        date: realOrder.createdAt ? new Date(realOrder.createdAt).toLocaleDateString(language === 'ru' ? 'ru-RU' : 'uz-UZ') : (language === 'ru' ? 'Сегодня' : 'Bugun'),
-        totalAmount: realOrder.totalPrice,
-        months: realOrder.installmentMonths || 12,
-        monthlyPayment: realOrder.monthlyPayment || Math.round(realOrder.totalPrice / (realOrder.installmentMonths || 12)),
-        items: realOrder.items.map(item => ({
-          title: item.title,
-          quantity: item.quantity,
-          price: item.price,
-          image: (item as any).image || '/products/prod-001.webp',
-        })),
-        currentStepIndex: isDelivered ? 4 : isApproved ? 3 : 1,
-        steps: [
-          { title: 'Ariza yuborildi', desc: 'Scoring ko\'rib chiqilmoqda', date: language === 'ru' ? 'Отправлено' : 'Yuborilgan', status: 'completed' },
-          { title: 'Nasiya shartnomasi', desc: 'SMS orqali imzolangan', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'current' },
-          { title: 'Omborda tayyorlanmoqda', desc: 'Sifat nazorati', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved ? 'completed' : 'pending' },
-          { title: 'Yetkazib berish', desc: 'Kuryer yo\'lda', date: language === 'ru' ? 'Сегодня' : 'Bugun', status: isApproved && !isDelivered ? 'current' : isDelivered ? 'completed' : 'pending' },
-          { title: 'Topshirildi', desc: 'Mijoz qabul qildi', date: isDelivered ? (language === 'ru' ? 'Завершено' : 'Tugallangan') : (language === 'ru' ? 'Ожидается' : 'Kutilmoqda'), status: isDelivered ? 'completed' : 'pending' },
-        ],
-        courierName: 'ELRIZO Express Courier',
-        courierPhone: '+998 71 200-45-45',
-        estimatedDelivery: language === 'ru' ? 'В течение 1-2 рабочих дней' : '1-2 ish kuni ichida',
-        // Haqiqiy buyurtmada OTP bo'lmasa, soxta kod ko'rsatilmasin
-        pickupOtp: realOrder.courierOtp,
-      };
-      setActiveOrder(customOrder);
+      setActiveSource({ kind: 'real', order: realOrder });
       setNotFound(false);
       return;
     }
 
     setNotFound(true);
-    setActiveOrder(null);
+    setActiveSource(null);
   };
 
   const handleDownloadPdf = () => {
     if (!activeOrder) return;
-    generateAndPrintContract({
+    const isFull = activeOrder.paymentMode === 'full';
+    const opened = generateAndPrintContract({
       id: activeOrder.orderNumber,
       contractNumber: activeOrder.orderNumber,
-      createdAt: new Date().toISOString(),
+      // Shartnoma sanasi va to'lov grafigi buyurtma sanasidan hisoblanadi (bugungi kundan emas)
+      createdAt: activeOrder.createdAtIso || (activeSource?.kind === 'demo' ? `${activeOrder.date}T12:00:00` : new Date().toISOString()),
       customerName: activeOrder.buyerName,
       customerPhone: activeOrder.buyerPhone,
-      deliveryAddress: activeOrder.address,
+      deliveryAddress: fullAddress,
       pinfl: activeOrder.pinfl,
       totalPrice: activeOrder.totalAmount,
-      paymentMode: 'installment',
-      installmentMonths: activeOrder.months,
-      monthlyPayment: activeOrder.monthlyPayment,
-      status: 'scoring_approved',
+      paymentMode: isFull ? 'full' : 'installment',
+      installmentMonths: isFull ? undefined : activeOrder.months,
+      monthlyPayment: isFull ? undefined : activeOrder.monthlyPayment,
+      status: activeOrder.status || 'scoring_approved',
       items: activeOrder.items.map((i, idx) => ({
         productId: `item-${idx}`,
         title: i.title,
@@ -258,6 +319,14 @@ export const OrderTrackingModal: React.FC = () => {
         quantity: i.quantity,
       })),
     }, language);
+    if (!opened) {
+      addToast(
+        language === 'ru'
+          ? 'Браузер заблокировал новое окно. Разрешите всплывающие окна для этого сайта и попробуйте снова.'
+          : "Brauzer yangi oynani blokladi. Ushbu sayt uchun pop-up oynalarga ruxsat bering va qayta urinib ko'ring.",
+        'warning'
+      );
+    }
   };
 
   return (
@@ -321,14 +390,14 @@ export const OrderTrackingModal: React.FC = () => {
             <span>{t('trackModalDemoTitle')}</span>
             <button
               type="button"
-              onClick={() => { setSearchInput('ELR-849201'); setActiveOrder(DEMO_ORDERS['ELR-849201']); setNotFound(false); }}
+              onClick={() => setDemoOrder('ELR-849201')}
               className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono text-[11px] text-primary-600 dark:text-primary-400 hover:border-primary-400 transition"
             >
               ELR-849201 ({language === 'ru' ? "В пути" : "Yo'lda"})
             </button>
             <button
               type="button"
-              onClick={() => { setSearchInput('ELR-731904'); setActiveOrder(DEMO_ORDERS['ELR-731904']); setNotFound(false); }}
+              onClick={() => setDemoOrder('ELR-731904')}
               className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono text-[11px] text-primary-600 dark:text-primary-400 hover:border-primary-400 transition"
             >
               ELR-731904 ({language === 'ru' ? "На складе" : "Omborda"})
@@ -348,8 +417,8 @@ export const OrderTrackingModal: React.FC = () => {
               </h4>
               <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                 {language === 'ru' 
-                  ? `Договор с номером "${searchInput}" не найден. Проверьте номер или выберите демо-заказ.` 
-                  : `"${searchInput}" raqamli shartnoma mavjud emas. Iltimos raqamni to'g'ri kiritganingizni tekshiring yoki yuqoridagi namunalarni tanlang.`}
+                  ? `Договор с номером "${lastQuery}" не найден. Проверьте номер или выберите демо-заказ.` 
+                  : `"${lastQuery}" raqamli shartnoma mavjud emas. Iltimos raqamni to'g'ri kiritganingizni tekshiring yoki yuqoridagi namunalarni tanlang.`}
               </p>
             </div>
           ) : activeOrder ? (
@@ -358,9 +427,17 @@ export const OrderTrackingModal: React.FC = () => {
               <div className="bg-gradient-to-br from-primary-50/50 to-indigo-50/30 dark:from-slate-800/60 dark:to-slate-800/30 rounded-2xl p-5 border border-primary-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400">
-                      {t('trackModalActiveContract')}
-                    </span>
+                    {isCancelledOrder ? (
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                        {language === 'ru' ? 'Заказ отменён' : 'Buyurtma bekor qilingan'}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400">
+                        {activeOrder.paymentMode === 'full'
+                          ? (language === 'ru' ? 'Активный заказ' : 'Faol buyurtma')
+                          : t('trackModalActiveContract')}
+                      </span>
+                    )}
                     <span className="text-xs text-slate-500 font-mono">
                       № {activeOrder.orderNumber}
                     </span>
@@ -369,9 +446,13 @@ export const OrderTrackingModal: React.FC = () => {
                     {formatPrice(activeOrder.totalAmount, true, language)}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t('trackModalInstallmentDesc')} {language === 'ru'
-                      ? `в течение ${activeOrder.months} мес. по ${formatPrice(activeOrder.monthlyPayment, true, 'ru')}/мес`
-                      : `${activeOrder.months} oy davomida har oy ${formatPrice(activeOrder.monthlyPayment, false)} so'mdan`}
+                    {activeOrder.paymentMode === 'full'
+                      ? (language === 'ru' ? 'Полная оплата' : "To'liq to'lov")
+                      : <>
+                          {t('trackModalInstallmentDesc')} {language === 'ru'
+                            ? `в течение ${activeOrder.months} мес. по ${formatPrice(activeOrder.monthlyPayment, true, 'ru')}/мес`
+                            : `${activeOrder.months} oy davomida har oy ${formatPrice(activeOrder.monthlyPayment, false)} so'mdan`}
+                        </>}
                   </p>
                 </div>
 
@@ -535,7 +616,7 @@ export const OrderTrackingModal: React.FC = () => {
                   </p>
                   <p className="text-xs text-slate-500 flex items-center gap-1 mt-1">
                     <MapPin className="w-3 h-3 text-red-400" />
-                    {L(activeOrder.city)}, {activeOrder.address}
+                    {fullAddress || '—'}
                   </p>
                 </div>
 

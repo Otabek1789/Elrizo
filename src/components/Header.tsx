@@ -37,7 +37,7 @@ import {
 import { Logo } from './Logo';
 import { useStore } from '../store/useStore';
 import { CATEGORIES } from '../data/mockData';
-import { formatPrice } from '../utils/calculator';
+import { formatPrice, calculateMonthlyPaymentQuick } from '../utils/calculator';
 import { searchProducts } from '../utils/searchHelper';
 import { useTranslation, getCategoryTitle, getSubcategoryTitle } from '../utils/translations';
 
@@ -62,7 +62,9 @@ const getCategoryIcon = (iconName: string) => {
 
 const formatCity = (name: string, lang: string): string => {
   if (lang === 'ru') {
-    if (name.toLowerCase().includes('toshkent')) return 'Ташкент';
+    const lower = name.toLowerCase();
+    if (lower.includes('toshkent') && lower.includes('vil')) return 'Ташкентская обл.';
+    if (lower.includes('toshkent')) return 'Ташкент';
     if (name.toLowerCase().includes('samarqand')) return 'Самарканд';
     if (name.toLowerCase().includes('buxoro')) return 'Бухара';
     if (name.toLowerCase().includes('andijon')) return 'Андижан';
@@ -256,6 +258,7 @@ export const Header: React.FC = () => {
                 }}
                 className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-full hover:bg-gray-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center cursor-pointer"
                 title={t('clearAll')}
+                aria-label={t('clearAll')}
               >
                 <X className="w-4 h-4" />
               </motion.button>
@@ -266,6 +269,7 @@ export const Header: React.FC = () => {
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.95 }}
               onClick={() => handleExecuteSearch()}
+              aria-label={t('headerSearchBtn')}
               className={`bg-uzum-primary hover:bg-uzum-hover text-white ${isMobile ? 'text-[11px] px-2.5 py-1' : 'text-xs px-3 sm:px-3.5 py-1 sm:py-1.5'} font-bold rounded-xl transition-colors shadow-sm flex items-center justify-center gap-1 cursor-pointer`}
             >
               <Search className="w-3.5 h-3.5 sm:hidden" />
@@ -288,7 +292,7 @@ export const Header: React.FC = () => {
                 <div>
                   <div className="p-3 bg-gray-50/80 dark:bg-slate-900/80 border-b border-gray-100 dark:border-slate-800 flex items-center justify-between text-xs">
                     <span className="font-bold text-gray-700 dark:text-gray-300">
-                      {t('searchFoundCount')} ({liveResults.length}):
+                      {t('searchFoundCount')} {liveResults.length}
                     </span>
                     {liveResults.length > 0 && (
                       <button
@@ -326,7 +330,7 @@ export const Header: React.FC = () => {
                           className="p-3 flex items-center gap-3 hover:bg-purple-50/60 dark:hover:bg-slate-800/60 cursor-pointer transition-colors group"
                         >
                           <img
-                            src={p.images[0]}
+                            src={p.images?.[0] || '/products/placeholder.svg'}
                             alt={p.title}
                             className="w-12 h-12 object-contain rounded-xl bg-gray-50 dark:bg-slate-800 shrink-0 border border-gray-100 dark:border-slate-700 p-1"
                           />
@@ -342,7 +346,7 @@ export const Header: React.FC = () => {
                                 {formatPrice(p.price, true, language)}
                               </span>
                               <span className="text-[10px] font-bold text-uzum-primary dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-1.5 py-0.2 rounded">
-                                {formatPrice(Math.round(p.price / 12), true, language)}{t('perMonth')}
+                                {formatPrice(calculateMonthlyPaymentQuick(p.price, 12, p.hasZeroDown !== false), true, language)}{t('perMonth')}
                               </span>
                             </div>
                           </div>
@@ -497,6 +501,7 @@ export const Header: React.FC = () => {
                 <button
                   key={lang}
                   onClick={() => setLanguage(lang)}
+                  aria-pressed={language === lang}
                   className={`px-2 py-0.5 rounded-md uppercase transition-all whitespace-nowrap ${
                     language === lang
                       ? 'bg-white dark:bg-slate-700 text-uzum-primary dark:text-purple-300 shadow-xs font-black'
@@ -533,6 +538,8 @@ export const Header: React.FC = () => {
             whileHover={{ scale: 1.04 }}
             whileTap={{ scale: 0.96 }}
             onClick={() => setIsCatalogOpen(!isCatalogOpen)}
+            aria-label={t('catalog')}
+            aria-expanded={isCatalogOpen}
             className={`flex items-center gap-1.5 sm:gap-2.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all shadow-sm ${
               isCatalogOpen
                 ? 'bg-uzum-hover text-white ring-2 ring-purple-300 dark:ring-purple-400 shadow-md'
@@ -626,7 +633,7 @@ export const Header: React.FC = () => {
                   >
                     <div className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5" />
-                      0-0-12 {t('zeroDownTitle')}
+                      {t('zeroDownTitle')}
                     </div>
                     <div className="text-xs font-bold mt-0.5">
                       {t('zeroDownDesc')}
@@ -894,7 +901,7 @@ export const Header: React.FC = () => {
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 font-black transition-colors cursor-pointer group"
                       >
                         <Crown className="w-4 h-4 text-amber-600 group-hover:rotate-12 transition-transform" />
-                        <span>Admin Panel</span>
+                        <span>{t('adminPanel')}</span>
                       </button>
                     )}
                   </div>

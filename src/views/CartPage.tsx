@@ -39,6 +39,7 @@ export const CartPage: React.FC = () => {
     getDiscountAmount,
     getFinalTotal,
     getFinalMonthlyTotal,
+    getCashbackDiscount,
     appliedPromoCode,
     applyPromoCode,
     removePromoCode,
@@ -60,6 +61,7 @@ export const CartPage: React.FC = () => {
   const discountAmount = getDiscountAmount();
   const finalTotal = getFinalTotal();
   const finalMonthlyTotal = getFinalMonthlyTotal();
+  const cashbackDiscount = getCashbackDiscount();
 
   // Promokodni faollashtirish
   const handleApplyPromo = (e: React.FormEvent) => {
@@ -367,15 +369,10 @@ export const CartPage: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              toggleFavorite(item.product.id);
-                              addToast(
-                                isFav
-                                  ? (language === 'ru' ? 'Удалено из избранного' : 'Sevimlilardan o\'chirildi')
-                                  : (language === 'ru' ? 'Добавлено в избранное' : 'Sevimlilarga qo\'shildi'),
-                                'info'
-                              );
-                            }}
+                            // Toast'ni store'dagi toggleFavorite o'zi chiqaradi (login bo'lmasa — login oynasini ochadi)
+                            onClick={() => toggleFavorite(item.product.id)}
+                            aria-pressed={isFav}
+                            aria-label={language === 'ru' ? 'В избранное' : 'Sevimlilarga'}
                             className={`p-2 rounded-xl border transition-colors ${
                               isFav
                                 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-500'
@@ -430,10 +427,17 @@ export const CartPage: React.FC = () => {
                     </div>
                   )}
 
+                  {cashbackDiscount > 0 && (
+                    <div className="flex justify-between text-amber-600 font-bold">
+                      <span>{t('cashbackDiscountLabel')}:</span>
+                      <span>-{formatPrice(cashbackDiscount, true, language)}</span>
+                    </div>
+                  )}
+
                   <div className="flex justify-between text-gray-600 dark:text-slate-400">
                     <span>{language === 'ru' ? 'Доставка:' : 'Yetkazib berish:'}</span>
                     <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
-                      {language === 'ru' ? 'Бесплатно' : 'Bepul (0 so\'m)'}
+                      {language === 'ru' ? 'Бесплатно (0 сум)' : 'Bepul (0 so\'m)'}
                     </span>
                   </div>
 

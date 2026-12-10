@@ -17,7 +17,7 @@ export const CitySelectModal: React.FC = () => {
   };
 
   const getCityShortName = (city: CityOption) => {
-    if (language === 'ru') return city.nameRu.replace(/^г.s*/, '');
+    if (language === 'ru') return city.nameRu.replace(/^г\.\s*/, '');
     return city.shortUz;
   };
 
@@ -60,7 +60,12 @@ export const CitySelectModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div
+        className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('selectCityTitle')}
+      >
         {/* Backdrop */}
         <div
           onClick={closeCityModal}

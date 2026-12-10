@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from '@/lib/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -154,10 +154,16 @@ export const ProfilePage: React.FC = () => {
     setMounted(true);
   }, []);
 
-  // Formani faqat boshqa foydalanuvchi kirganda (yoki user yuklanganda) qayta to'ldiramiz.
-  // Avval [user] ga bog'langan edi: avatar saqlanganda saqlanmagan ism/telefon tahrirlari o'chib ketardi.
+  // Boshqa foydalanuvchi kirganda formani to'liq qayta to'ldiramiz. Xuddi shu foydalanuvchi ma'lumotlari
+  // serverdan kelib yangilanganda esa (masalan Google/Telegram kirishidan keyin) faqat foydalanuvchi
+  // tahrirlamagan maydonlar yangilanadi — aks holda forma eskirgan qiymatlarni ko'rsatib, "Saqlash"
+  // serverdagi telefon/manzilni bo'sh qiymat bilan ustidan yozib yuborardi.
+  const prevUserRef = useRef<typeof user>(null);
   useEffect(() => {
-    if (user) {
+    const prev = prevUserRef.current;
+    prevUserRef.current = user;
+    if (!user) return;
+    if (!prev || prev.id !== user.id || prev.email !== user.email) {
       setFullName(user.fullName || '');
       setPhone(user.phone || '');
       setAddress(user.address || '');
@@ -165,8 +171,18 @@ export const ProfilePage: React.FC = () => {
       setPassportOrPinfl(user.passportOrPinfl || '');
       setAvatarUrl(user.avatarUrl || '');
       setNewCardHolder(user.fullName || '');
+      return;
     }
-  }, [user?.id, user?.email]);
+    const follow = (setter: React.Dispatch<React.SetStateAction<string>>, before: string, after: string) => {
+      if (before !== after) setter((cur) => (cur === before ? after : cur));
+    };
+    follow(setFullName, prev.fullName || '', user.fullName || '');
+    follow(setPhone, prev.phone || '', user.phone || '');
+    follow(setAddress, prev.address || '', user.address || '');
+    follow(setCity, prev.city || 'Toshkent', user.city || 'Toshkent');
+    follow(setPassportOrPinfl, prev.passportOrPinfl || '', user.passportOrPinfl || '');
+    follow(setAvatarUrl, prev.avatarUrl || '', user.avatarUrl || '');
+  }, [user]);
 
   const dateLocale = language === 'ru' ? 'ru-RU' : 'uz-UZ';
   const getStatusLabel = (status: string) => {
@@ -243,13 +259,23 @@ export const ProfilePage: React.FC = () => {
       normalizedPhone = '';
     }
 
+    // JShShIR ixtiyoriy, lekin kiritilgan bo'lsa aynan 14 raqam bo'lishi shart
+    const pinfl = passportOrPinfl.trim();
+    if (pinfl && !/^\d{14}$/.test(pinfl)) {
+      addToast(
+        language === 'ru' ? 'ПИНФЛ должен состоять из 14 цифр' : "JShShIR 14 ta raqamdan iborat bo'lishi kerak",
+        'warning'
+      );
+      return;
+    }
+
     setIsSaving(true);
     updateUserProfile({
       fullName: fullName.trim(),
       phone: normalizedPhone,
       address: address.trim(),
       city,
-      passportOrPinfl: passportOrPinfl.trim(),
+      passportOrPinfl: pinfl,
       avatarUrl: avatarUrl.trim(),
     });
 
@@ -621,7 +647,9 @@ export const ProfilePage: React.FC = () => {
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full px-4 py-3 rounded-2xl bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-xs font-semibold text-gray-900 dark:text-white outline-none focus:border-uzum-primary transition-all cursor-pointer"
                   >
-                    {CITIES.map((c) => (
+                    {/* Xaritadan aniqlangan yoki serverdagi shahar ro'yxatda bo'lmasa ham ko'rinsin
+                        (aks holda select birinchi variantni ko'rsatib, saqlangan qiymat bilan mos kelmasdi) */}
+                    {(city && !CITIES.includes(city) ? [city, ...CITIES] : CITIES).map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
@@ -782,10 +810,10 @@ export const ProfilePage: React.FC = () => {
                         }
                       }}
                       className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[11px] font-bold transition-colors flex items-center gap-1.5 cursor-pointer border border-rose-200/50 dark:border-rose-900/30"
-                      title={language === 'ru' ? 'Очистить историю заказов' : 'Barcha test buyurtmalarni o\'chirish'}
+                      title={language === 'ru' ? 'Очистить историю заказов' : "Buyurtmalar tarixini tozalash"}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>{language === 'ru' ? 'Очистить историю' : "Tarixni tozalash (0 qilish)"}</span>
+                      <span>{language === 'ru' ? 'Очистить историю' : 'Tarixni tozalash'}</span>
                     </button>
                   </div>
 
@@ -998,7 +1026,7 @@ export const ProfilePage: React.FC = () => {
               {/* Hero Referral Banner */}
               <div className="p-6 rounded-3xl bg-gradient-to-r from-purple-700 via-indigo-700 to-uzum-primary text-white shadow-xl space-y-4">
                 <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 px-3 py-1 rounded-full">
-                  {language === 'ru' ? 'Реферальная программа ELRIZO' : 'ELRIZO Referral Program'}
+                  {language === 'ru' ? 'Реферальная программа ELRIZO' : 'ELRIZO referal dasturi'}
                 </span>
                 <h3 className="text-xl sm:text-2xl font-black">
                   {t('profileReferralTitle')}
@@ -1324,7 +1352,7 @@ export const ProfilePage: React.FC = () => {
                       cardType: isUzcard ? 'uzcard' : 'humo',
                       isAutoDebitEnabled: true,
                       isDefault: false,
-                      balance: 1500000,
+                      // Haqiqiy balans bank orqali olinmaydi — soxta summa ko'rsatilmaydi
                     });
                     setShowAddCardModal(false);
                     setNewCardNumber('');

@@ -9,6 +9,21 @@ async function updateOrderStatusInSupabase(contractNumber: string, status: strin
   return !error;
 }
 
+/**
+ * To'lov qaytarilganda (Payme CancelTransaction, state 2 -> -2) buyurtma endi "to'langan" emas.
+ * Faqat hozir "paid" bo'lgan buyurtma "cancelled" ga o'tkaziladi (admin qo'lda o'zgartirgan holat buzilmaydi).
+ * Xato bo'lsa tashlanadi — to'lov tizimi so'rovni qayta yuboradi.
+ */
+export async function markOrderRefunded(contractNumber: string): Promise<void> {
+  if (!contractNumber) return;
+  const { error } = await getSupabaseAdmin()
+    .from('nasiya_orders')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('contract_number', contractNumber)
+    .eq('status', 'paid');
+  if (error) throw new Error(`Buyurtma holatini qaytarib bo'lmadi: ${contractNumber}: ${error.message}`);
+}
+
 export interface PaymentTransaction {
   id: string; // Internal ID or provider transaction ID
   provider: 'payme' | 'click' | 'uzumpay';
@@ -203,14 +218,20 @@ export async function findOrderByContract(contractNumber: string): Promise<{
   status?: string;
 } | null> {
   if (!contractNumber) return null;
-  try {
-    const { data, error } = await getSupabaseAdmin()
-      .from('nasiya_orders')
-      .select('*')
-      .eq('contract_number', contractNumber)
-      .limit(1)
-      .maybeSingle();
+  const { data, error } = await getSupabaseAdmin()
+    .from('nasiya_orders')
+    .select('*')
+    .eq('contract_number', contractNumber)
+    .limit(1)
+    .maybeSingle();
 
+  // Vaqtinchalik baza xatosida "buyurtma topilmadi" deb qat'iy rad etmaymiz — xato tashlanadi,
+  // webhook "ichki xato" qaytaradi va to'lov tizimi so'rovni qayta yuboradi
+  if (error && !isUnavailable(error)) {
+    throw new Error(`Buyurtmani o'qib bo'lmadi: ${error.message}`);
+  }
+
+  try {
     if (error || !data) {
       // Buyurtma topilmasa — shu shartnoma bo'yicha saqlangan tranzaksiyaga qaraymiz
       const cachedTx = await findTransactionByContractNumber(contractNumber).catch(() => null);

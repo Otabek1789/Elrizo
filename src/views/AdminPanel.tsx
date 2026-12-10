@@ -143,8 +143,24 @@ const TIMEFRAME_LABELS: Record<'1m' | '6m' | '1y', { uz: string; ru: string; en:
   '1y': { uz: '1 Yil', ru: '1 Год', en: '1Y' },
 };
 
-const getDynamicChartDataset = (orders: Order[], timeframe: '1m' | '6m' | '1y', language: string): ChartDataset => {
-  const totalVolume = orders.reduce((sum, o) => sum + o.totalPrice, 0);
+// DB'dan kelgan buyurtmalarda totalPrice null/string bo'lishi mumkin — NaN oldini olish
+const safeAmount = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+const getDynamicChartDataset = (allOrders: Order[], timeframe: '1m' | '6m' | '1y', language: string): ChartDataset => {
+  // Tanlangan davr (1 oy / 6 oy / 1 yil) bo'yicha filtr; bekor qilingan buyurtmalar hajmga kirmaydi
+  const monthsBack = timeframe === '1m' ? 1 : timeframe === '6m' ? 6 : 12;
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - monthsBack);
+  const orders = allOrders.filter((o) => {
+    if (o.status === 'cancelled') return false;
+    if (!o.createdAt) return true;
+    const d = new Date(o.createdAt);
+    return isNaN(d.getTime()) || d >= cutoff;
+  });
+  const totalVolume = orders.reduce((sum, o) => sum + safeAmount(o.totalPrice), 0);
 
   if (orders.length === 0 || totalVolume === 0) {
     return {
@@ -157,9 +173,9 @@ const getDynamicChartDataset = (orders: Order[], timeframe: '1m' | '6m' | '1y', 
       linePoints: "50,220 240,220 440,220 650,220",
       areaPoints: "50,220 50,220 240,220 440,220 650,220 650,220",
       points: [
-        { label: { uz: "1-davr", ru: "1-нед", en: "P1" }, cx: 50, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
-        { label: { uz: "2-davr", ru: "2-нед", en: "P2" }, cx: 240, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
-        { label: { uz: "3-davr", ru: "3-нед", en: "P3" }, cx: 440, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
+        { label: { uz: "1-davr", ru: "1-период", en: "P1" }, cx: 50, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
+        { label: { uz: "2-davr", ru: "2-период", en: "P2" }, cx: 240, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
+        { label: { uz: "3-davr", ru: "3-период", en: "P3" }, cx: 440, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
         { label: { uz: "Hozirgi", ru: "Текущий", en: "Current" }, cx: 650, cy: 220, volume: { uz: "0 so'm", ru: "0 сум", en: "0 UZS" }, growth: "0%" },
       ],
     };
@@ -227,7 +243,7 @@ export const AdminPanel: React.FC = () => {
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'scoring_approved' | 'processing' | 'delivered'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | Order['status']>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [copiedRegion, setCopiedRegion] = useState<string | null>(null);
   const [activeChartPoint, setActiveChartPoint] = useState<ChartPoint | null>(null);
@@ -285,11 +301,11 @@ export const AdminPanel: React.FC = () => {
 
   const handleStartEditProduct = (p: Product) => {
     setEditingProduct(p);
-    setEditTitle(p.title);
-    setEditPrice(p.price.toString());
+    setEditTitle(p.title || '');
+    setEditPrice(String(p.price ?? ''));
     setEditOriginalPrice(p.originalPrice ? p.originalPrice.toString() : '');
     setEditCategoryId(p.categoryId);
-    setEditImage(p.images[0] || '');
+    setEditImage(p.images?.[0] || '');
     setEditDescription(p.description || '');
     setEditHasZeroDown(p.hasZeroDown !== false);
     setEditInStock(p.inStock !== false);
@@ -307,7 +323,12 @@ export const AdminPanel: React.FC = () => {
       addToast(language === 'ru' ? 'Укажите корректную цену товара!' : "Mahsulot narxini to'g'ri kiriting!", 'warning');
       return;
     }
-    const origPriceNum = editOriginalPrice ? Number(editOriginalPrice.replace(/\D/g, '')) : undefined;
+    const origDigits = editOriginalPrice.replace(/\D/g, '');
+    const origPriceNum = origDigits ? Number(origDigits) : undefined;
+    if (origPriceNum !== undefined && origPriceNum <= priceNum) {
+      addToast(language === 'ru' ? 'Старая цена должна быть больше текущей цены (или оставьте поле пустым)' : "Asl narx joriy narxdan katta bo'lishi kerak (yoki bo'sh qoldiring)", 'warning');
+      return;
+    }
     const cat = CATEGORIES.find(c => c.id === editCategoryId) || CATEGORIES[0];
 
     setIsSavingProduct(true);
@@ -319,7 +340,7 @@ export const AdminPanel: React.FC = () => {
         discountPercentage: origPriceNum && origPriceNum > priceNum ? Math.round(((origPriceNum - priceNum) / origPriceNum) * 100) : undefined,
         categoryId: cat.id,
         categoryName: cat.name,
-        images: editImage.trim() ? [editImage.trim(), ...(editingProduct.images.slice(1))] : editingProduct.images,
+        images: editImage.trim() ? [editImage.trim(), ...((editingProduct.images || []).slice(1))] : (editingProduct.images || []),
         description: editDescription.trim(),
         hasZeroDown: editHasZeroDown,
         inStock: editInStock,
@@ -364,8 +385,15 @@ export const AdminPanel: React.FC = () => {
   const handleTestTelegram = async () => {
     setIsTestingTelegram(true);
     setTelegramTestResult(null);
-    const res = await testTelegramBotConnection();
-    setIsTestingTelegram(false);
+    let res: { success: boolean; message: string };
+    try {
+      res = await testTelegramBotConnection();
+    } catch (err) {
+      console.warn('Telegram test error:', err);
+      res = { success: false, message: language === 'ru' ? 'Ошибка подключения к Telegram' : "Telegramga ulanishda xatolik" };
+    } finally {
+      setIsTestingTelegram(false);
+    }
     setTelegramTestResult(res);
     if (res.success) {
       addToast(res.message, 'success');
@@ -377,19 +405,27 @@ export const AdminPanel: React.FC = () => {
   const handleSelectProductForTelegram = (p: Product) => {
     setSelectedTelegramProductId(p.id);
     setTelegramCustomTitle(p.title);
-    setTelegramCustomPrice(p.price.toString());
-    setTelegramCustomImage(p.images[0] || '');
+    setTelegramCustomPrice(String(p.price ?? ''));
+    setTelegramCustomImage(p.images?.[0] || '');
     setTelegramCustomNote(p.hasZeroDown ? "0-0-12 Boshlang'ich to'lovsiz Nasiya! Rasmiy kafolat bilan." : "");
     addToast(language === 'ru' ? `«${p.title}» выбран! Можно опубликовать в Telegram.` : `«${p.title}» tanlandi! Ko'rinishini tekshirib Telegramga tashlashingiz mumkin.`, 'info');
   };
 
   const handleQuickSendToTelegram = async (p: Product) => {
+    if (sendingProductId) return;
     setSendingProductId(p.id);
-    const res = await sendProductToTelegram(p, {
-      isMarketingPost: true,
-      chatId: telegramTargetChat || TELEGRAM_ADMIN_CHAT_ID,
-    });
-    setSendingProductId(null);
+    let res: { success: boolean; message: string };
+    try {
+      res = await sendProductToTelegram(p, {
+        isMarketingPost: true,
+        chatId: telegramTargetChat.trim() || TELEGRAM_ADMIN_CHAT_ID,
+      });
+    } catch (err) {
+      console.warn('Telegram send error:', err);
+      res = { success: false, message: language === 'ru' ? 'Не удалось отправить в Telegram' : "Telegramga yuborib bo'lmadi" };
+    } finally {
+      setSendingProductId(null);
+    }
     if (res.success) {
       addToast(res.message, 'success');
     } else {
@@ -409,13 +445,14 @@ export const AdminPanel: React.FC = () => {
       return;
     }
 
+    if (isPostingTelegram) return;
     setIsPostingTelegram(true);
     const existing = products.find(p => p.id === selectedTelegramProductId);
     const prod: Product = existing ? {
       ...existing,
       title: telegramCustomTitle,
       price: priceNum,
-      images: telegramCustomImage ? [telegramCustomImage, ...existing.images.slice(1)] : existing.images,
+      images: telegramCustomImage ? [telegramCustomImage, ...(existing.images || []).slice(1)] : (existing.images || []),
     } : {
       id: `prod-${Date.now()}`,
       title: telegramCustomTitle,
@@ -435,14 +472,20 @@ export const AdminPanel: React.FC = () => {
       sku: `ELR-${Date.now().toString().slice(-4)}`
     };
 
-    const res = await sendProductToTelegram(prod, {
-      isMarketingPost: true,
-      price: priceNum,
-      chatId: telegramTargetChat.trim() || TELEGRAM_ADMIN_CHAT_ID,
-      customNote: telegramCustomNote.trim() || undefined,
-    });
-
-    setIsPostingTelegram(false);
+    let res: { success: boolean; message: string };
+    try {
+      res = await sendProductToTelegram(prod, {
+        isMarketingPost: true,
+        price: priceNum,
+        chatId: telegramTargetChat.trim() || TELEGRAM_ADMIN_CHAT_ID,
+        customNote: telegramCustomNote.trim() || undefined,
+      });
+    } catch (err) {
+      console.warn('Telegram publish error:', err);
+      res = { success: false, message: language === 'ru' ? 'Не удалось отправить в Telegram' : "Telegramga yuborib bo'lmadi" };
+    } finally {
+      setIsPostingTelegram(false);
+    }
     if (res.success) {
       addToast(language === 'ru' ? `«${telegramCustomTitle}» успешно опубликован в Telegram!` : `«${telegramCustomTitle}» Telegramga muvaffaqiyatli joylandi!`, 'success');
     } else {
@@ -483,6 +526,7 @@ export const AdminPanel: React.FC = () => {
     maxMonths: 24 as 3 | 6 | 12 | 24,
     description: '',
   });
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
 
   // SSR va brauzerdagi birinchi render bir xil bo'lishi uchun (user/language localStorage'dan keladi)
   const [hasMounted, setHasMounted] = useState(false);
@@ -567,9 +611,27 @@ export const AdminPanel: React.FC = () => {
 
   // Hisob-kitoblar (Real buyurtmalar va Supabase arizalariga asoslangan)
   const totalOrdersCount = orders.length;
-  const totalOrdersAmount = orders.reduce((sum, o) => sum + o.totalPrice, 0);
-  const totalMonthlyIncome = orders.reduce((sum, o) => sum + (o.monthlyPayment || 0), 0);
-  const approvedCount = orders.filter((o) => o.status === 'scoring_approved' || o.status === 'delivered').length;
+  // Bekor qilingan buyurtmalar portfel/tushum hisobiga kirmaydi
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const totalOrdersAmount = activeOrders.reduce((sum, o) => sum + safeAmount(o.totalPrice), 0);
+  const totalMonthlyIncome = activeOrders.reduce((sum, o) => sum + safeAmount(o.monthlyPayment), 0);
+
+  // Oxirgi 6 oy bo'yicha bitimlar hajmi (analitika grafigi uchun)
+  const last6Months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - (5 - i));
+    const key = d.getMonth();
+    const year = d.getFullYear();
+    const sum = activeOrders.reduce((acc, o) => {
+      if (!o.createdAt) return acc;
+      const od = new Date(o.createdAt);
+      return od.getMonth() === key && od.getFullYear() === year ? acc + safeAmount(o.totalPrice) : acc;
+    }, 0);
+    return { key, year, sum };
+  });
+  const last6MonthsTotal = last6Months.reduce((s, m) => s + m.sum, 0);
+  const last6MonthsMax = Math.max(0, ...last6Months.map((m) => m.sum));
 
   // Muddatlar taqsimoti (Real tanlangan muddatlar foizi)
   const count12 = orders.filter((o) => o.installmentMonths === 12).length;
@@ -593,12 +655,12 @@ export const AdminPanel: React.FC = () => {
 
   // Viloyatlar bo'yicha dinamik xaritalash
   const dynamicRegions: RegionCoordinate[] = BASE_REGIONS.map((reg) => {
-    const matching = orders.filter((o) => {
+    const matching = activeOrders.filter((o) => {
       const searchStr = (o.deliveryAddress || '').toLowerCase();
       return reg.match.some((m) => searchStr.includes(m));
     });
     const count = matching.length;
-    const vol = matching.reduce((sum, o) => sum + o.totalPrice, 0);
+    const vol = matching.reduce((sum, o) => sum + safeAmount(o.totalPrice), 0);
     const share = totalOrdersAmount > 0 ? Math.round((vol / totalOrdersAmount) * 100) : 0;
     return {
       name: language === 'ru' ? reg.nameRu : reg.name,
@@ -614,35 +676,67 @@ export const AdminPanel: React.FC = () => {
   // Dinamik grafik
   const currentChartData = getDynamicChartDataset(orders, chartTimeframe, language);
 
+  // Webhook manzillari joriy domendan olinadi (localhost'da esa production domeni ko'rsatiladi —
+  // to'lov tizimlari localhost'ga murojaat qila olmaydi)
+  const PRODUCTION_ORIGIN = 'https://elrizonasiya.vercel.app';
+  const siteOrigin = typeof window !== 'undefined' && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/.test(window.location.origin)
+    ? window.location.origin
+    : PRODUCTION_ORIGIN;
+  const paymeWebhookUrl = `${siteOrigin}/api/payment/payme`;
+  const clickWebhookUrl = `${siteOrigin}/api/payment/click`;
+
   // Filtr
+  const searchQuery = searchFilter.trim().toLowerCase();
+  // Telefon qidiruvi: "+998 90 123" va "99890123" bir xil topilsin
+  const searchDigits = /^[\d\s+()-]+$/.test(searchQuery) ? searchQuery.replace(/\D/g, '') : '';
   const filteredOrders = orders.filter((o) => {
-    const matchesSearch = 
-      o.customerName.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      (o.contractNumber && o.contractNumber.toLowerCase().includes(searchFilter.toLowerCase())) ||
-      o.customerPhone.includes(searchFilter);
+    const matchesSearch = !searchQuery ||
+      (o.customerName || '').toLowerCase().includes(searchQuery) ||
+      (o.contractNumber || '').toLowerCase().includes(searchQuery) ||
+      String(o.id || '').toLowerCase().includes(searchQuery) ||
+      (o.customerPhone || '').toLowerCase().includes(searchQuery) ||
+      (!!searchDigits && (o.customerPhone || '').replace(/\D/g, '').includes(searchDigits));
     const matchesStatus = statusFilter === 'all' || o.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
-  const handleCreateProduct = (e: React.FormEvent) => {
+  const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProduct.title || !newProduct.price) return;
+    if (isCreatingProduct) return;
+    const title = newProduct.title.trim();
+    if (!title) {
+      addToast(language === 'ru' ? 'Введите название товара!' : 'Mahsulot nomini kiriting!', 'warning');
+      return;
+    }
 
-    const numericPrice = parseFloat(newProduct.price.replace(/\D/g, ''));
-    const numericOriginalPrice = newProduct.originalPrice ? parseFloat(newProduct.originalPrice.replace(/\D/g, '')) : undefined;
+    const numericPrice = Number(newProduct.price.replace(/\D/g, '')) || 0;
+    if (numericPrice <= 0) {
+      addToast(language === 'ru' ? 'Укажите корректную цену товара!' : "Mahsulot narxini to'g'ri kiriting!", 'warning');
+      return;
+    }
+    const origDigits = newProduct.originalPrice.replace(/\D/g, '');
+    const numericOriginalPrice = origDigits ? Number(origDigits) : undefined;
+    if (numericOriginalPrice !== undefined && numericOriginalPrice <= numericPrice) {
+      addToast(language === 'ru' ? 'Старая цена должна быть больше текущей цены (или оставьте поле пустым)' : "Eski narx joriy narxdan katta bo'lishi kerak (yoki bo'sh qoldiring)", 'warning');
+      return;
+    }
+    if (!newProduct.image.trim()) {
+      addToast(language === 'ru' ? 'Укажите ссылку на фото товара!' : 'Mahsulot rasmi havolasini kiriting!', 'warning');
+      return;
+    }
     const category = CATEGORIES.find(c => c.id === newProduct.categoryId) || CATEGORIES[0];
 
     const productObj: Product = {
       id: `prod-${Date.now()}`,
       sku: `ELR-${Date.now().toString().slice(-4)}`,
-      title: newProduct.title,
-      slug: newProduct.title.toLowerCase().replace(/\s+/g, '-'),
+      title,
+      slug: title.toLowerCase().replace(/\s+/g, '-'),
       price: numericPrice,
       originalPrice: numericOriginalPrice,
       discountPercentage: numericOriginalPrice ? Math.round(((numericOriginalPrice - numericPrice) / numericOriginalPrice) * 100) : undefined,
       rating: 5.0,
       reviewsCount: 1,
-      images: [newProduct.image],
+      images: [newProduct.image.trim()],
       categoryId: category.id,
       categoryName: category.name,
       inStock: true,
@@ -658,15 +752,27 @@ export const AdminPanel: React.FC = () => {
       deliveryDays: 1,
     };
 
-    addProduct(productObj);
-    addToast(language === 'ru' ? `Товар «${newProduct.title}» успешно добавлен!` : `${newProduct.title} mahsuloti muvaffaqiyatli qo'shildi!`, 'success');
+    setIsCreatingProduct(true);
+    try {
+      await addProduct(productObj);
+    } catch (err) {
+      console.warn('addProduct error:', err);
+      addToast(language === 'ru' ? 'Не удалось добавить товар' : "Mahsulotni qo'shib bo'lmadi", 'error');
+      return;
+    } finally {
+      setIsCreatingProduct(false);
+    }
+    addToast(language === 'ru' ? `Товар «${title}» успешно добавлен!` : `${title} mahsuloti muvaffaqiyatli qo'shildi!`, 'success');
 
     if (newProductPostToTelegram) {
       sendProductToTelegram(productObj, {
         isMarketingPost: true,
-        chatId: telegramTargetChat || TELEGRAM_ADMIN_CHAT_ID,
+        chatId: telegramTargetChat.trim() || TELEGRAM_ADMIN_CHAT_ID,
       }).then((res) => {
         if (!res.success) addToast(res.message, 'error');
+      }).catch((err) => {
+        console.warn('Telegram send error:', err);
+        addToast(language === 'ru' ? 'Не удалось отправить в Telegram' : "Telegramga yuborib bo'lmadi", 'error');
       });
     }
 
@@ -690,6 +796,14 @@ export const AdminPanel: React.FC = () => {
       addToast(language === 'ru' ? 'Заполните код и сумму скидки корректно' : "Promokod kodi va qiymatini to'g'ri kiriting", 'warning');
       return;
     }
+    if (newPromo.discountType === 'percentage' && val > 100) {
+      addToast(language === 'ru' ? 'Процент скидки не может превышать 100%' : "Chegirma foizi 100% dan oshmasligi kerak", 'warning');
+      return;
+    }
+    if (promoCodes.some((p) => (p.code || '').toUpperCase() === cleanCode)) {
+      addToast(language === 'ru' ? `Промокод ${cleanCode} уже существует` : `${cleanCode} promokodi allaqachon mavjud`, 'warning');
+      return;
+    }
 
     const promoObj: PromoCode = {
       id: `promo-${Date.now()}`,
@@ -701,8 +815,8 @@ export const AdminPanel: React.FC = () => {
       usageCount: 0,
     };
 
+    // Muvaffaqiyat/xatolik toast'ini store server javobidan keyin o'zi ko'rsatadi
     addPromoCode(promoObj);
-    addToast(language === 'ru' ? `Промокод ${cleanCode} успешно создан!` : `${cleanCode} promokodi muvaffaqiyatli yaratildi!`, 'success');
     setNewPromo({
       code: '',
       discountType: 'percentage',
@@ -1065,10 +1179,10 @@ export const AdminPanel: React.FC = () => {
 
             <div className="text-right hidden sm:block">
               <div className="text-xs font-bold text-gray-900 dark:text-white">
-                {user?.fullName || "Otabek Jo'rayev"}
+                {user?.fullName || (language === 'ru' ? 'Администратор' : 'Administrator')}
               </div>
               <div className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">
-                {user?.email || 'otabek1789@gmail.com'}
+                {user?.email || user?.phone || ''}
               </div>
             </div>
             
@@ -1147,7 +1261,7 @@ export const AdminPanel: React.FC = () => {
                     <div className="text-xl font-black text-gray-900 dark:text-white mt-2">{formatPrice(totalOrdersAmount, true, language)}</div>
                     <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-semibold flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{language === 'ru' ? 'Одобренные договоры' : 'Tasdiqlangan shartnomalar'}</span>
+                      <span>{language === 'ru' ? 'Без отменённых заявок' : 'Bekor qilinganlarsiz'}</span>
                     </div>
                   </motion.div>
 
@@ -1542,16 +1656,16 @@ export const AdminPanel: React.FC = () => {
                                 {ord.contractNumber || ord.id}
                               </td>
                               <td className="py-3.5 px-4 font-bold text-gray-900 dark:text-white">
-                                {ord.customerName}
+                                {ord.customerName || '—'}
                               </td>
                               <td className="py-3.5 px-4 text-gray-500 dark:text-slate-400 font-medium">
-                                {ord.installmentMonths || 12} {language === 'ru' ? 'мес' : 'oy'}
+                                {ord.installmentMonths ? `${ord.installmentMonths} ${language === 'ru' ? 'мес' : 'oy'}` : (language === 'ru' ? 'Наличные' : 'Naqd')}
                               </td>
                               <td className="py-3.5 px-4 font-black text-amber-600 dark:text-amber-400">
                                 {formatPrice(ord.totalPrice, true, language)}
                               </td>
                               <td className="py-3.5 px-4 font-bold text-emerald-600 dark:text-emerald-400">
-                                {formatPrice(ord.monthlyPayment || Math.round(ord.totalPrice / (ord.installmentMonths || 12)), true, language)}
+                                {ord.installmentMonths ? formatPrice(ord.monthlyPayment || Math.round(safeAmount(ord.totalPrice) / ord.installmentMonths), true, language) : '—'}
                               </td>
                               <td className="py-3.5 px-4">
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30">
@@ -1726,18 +1840,21 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     {/* Animated Filter Pills */}
-                    <div className="flex items-center bg-gray-100 dark:bg-slate-900 p-1 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold">
+                    <div className="flex flex-wrap items-center bg-gray-100 dark:bg-slate-900 p-1 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold">
                       {[
                         { id: 'all', label: language === 'ru' ? 'Все' : 'Barchasi' },
-                        { id: 'scoring_approved', label: language === 'ru' ? 'Одобрено' : 'Tasdiqlangan' },
-                        { id: 'processing', label: language === 'ru' ? 'В обработке' : 'Jarayonda' },
-                        { id: 'delivered', label: language === 'ru' ? 'Доставлено' : 'Yetkazildi' }
+                        { id: 'pending', label: getStatusLabel('pending') },
+                        { id: 'scoring_approved', label: getStatusLabel('scoring_approved') },
+                        { id: 'processing', label: getStatusLabel('processing') },
+                        { id: 'delivered', label: getStatusLabel('delivered') },
+                        { id: 'paid', label: getStatusLabel('paid') },
+                        { id: 'cancelled', label: getStatusLabel('cancelled') },
                       ].map((tab) => (
                         <motion.button
                           key={tab.id}
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
-                          onClick={() => setStatusFilter(tab.id as any)}
+                          onClick={() => setStatusFilter(tab.id as 'all' | Order['status'])}
                           className={`relative px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${
                             statusFilter === tab.id 
                               ? 'text-white' 
@@ -1813,10 +1930,10 @@ export const AdminPanel: React.FC = () => {
                               <span>{ord.contractNumber || ord.id}</span>
                             </td>
                             <td className="py-3 px-3">
-                              <div className="font-bold text-gray-900 dark:text-white group-hover:text-purple-600 transition-colors">{ord.customerName}</div>
+                              <div className="font-bold text-gray-900 dark:text-white group-hover:text-purple-600 transition-colors">{ord.customerName || '—'}</div>
                               <div className="text-[10px] text-gray-400 dark:text-slate-500 font-mono">{ord.pinfl || '—'}</div>
                             </td>
-                            <td className="py-3 px-3 font-mono">{ord.customerPhone}</td>
+                            <td className="py-3 px-3 font-mono">{ord.customerPhone || '—'}</td>
                             <td className="py-3 px-3">
                               <span className="bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-full text-[10px]">
                                 {ord.installmentMonths ? `${ord.installmentMonths} ${language === 'ru' ? 'мес' : 'oy'}` : (language === 'ru' ? 'Наличные' : 'Naqd')}
@@ -1855,7 +1972,11 @@ export const AdminPanel: React.FC = () => {
                               <motion.button
                                 whileHover={{ scale: 1.25, rotate: 10 }}
                                 whileTap={{ scale: 0.9 }}
-                                onClick={() => deleteOrder(ord.id)}
+                                onClick={() => {
+                                  if (window.confirm(language === 'ru' ? `Удалить заявку ${ord.contractNumber || ord.id}?` : `${ord.contractNumber || ord.id} arizasini o'chirishni tasdiqlaysizmi?`)) {
+                                    deleteOrder(ord.id);
+                                  }
+                                }}
                                 className="p-1.5 text-gray-400 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
                                 title={language === 'ru' ? 'Удалить' : "O'chirish"}
                               >
@@ -2107,7 +2228,9 @@ export const AdminPanel: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      markDebtorPaid(d.id);
+                                      if (window.confirm(language === 'ru' ? `Подтвердить оплату ${formatPrice(d.monthlyAmount, true, language)} от ${d.customerName}?` : `${d.customerName} — ${formatPrice(d.monthlyAmount, true, language)} to'lovini tasdiqlaysizmi?`)) {
+                                        markDebtorPaid(d.id);
+                                      }
                                     }}
                                     className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer"
                                     title={language === 'ru' ? 'Подтвердить оплату' : "To'lovni tasdiqlash"}
@@ -2210,7 +2333,11 @@ export const AdminPanel: React.FC = () => {
                           <div className="flex items-center gap-2 self-end sm:self-start">
                             <button
                               type="button"
-                              onClick={() => deleteReviewAdmin(pId, rev.id)}
+                              onClick={() => {
+                                if (window.confirm(language === 'ru' ? 'Удалить этот отзыв?' : "Ushbu sharhni o'chirishni tasdiqlaysizmi?")) {
+                                  deleteReviewAdmin(pId, rev.id);
+                                }
+                              }}
                               className="px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2263,7 +2390,11 @@ export const AdminPanel: React.FC = () => {
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => deleteProductQuestion(pId, q.id)}
+                                  onClick={() => {
+                                    if (window.confirm(language === 'ru' ? 'Удалить этот вопрос?' : "Ushbu savolni o'chirishni tasdiqlaysizmi?")) {
+                                      deleteProductQuestion(pId, q.id);
+                                    }
+                                  }}
                                   className="text-xs text-rose-600 hover:underline font-bold cursor-pointer"
                                 >
                                   {language === 'ru' ? 'Удалить' : "O'chirish"}
@@ -2350,6 +2481,8 @@ export const AdminPanel: React.FC = () => {
                         <input
                           type="number"
                           required
+                          min="1"
+                          step="1"
                           value={newProduct.price}
                           onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
                           placeholder="18000000"
@@ -2429,7 +2562,8 @@ export const AdminPanel: React.FC = () => {
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       type="submit"
-                      className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-extrabold text-xs rounded-xl transition-all shadow-lg shadow-purple-600/30 hover:brightness-110 mt-2"
+                      disabled={isCreatingProduct}
+                      className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-extrabold text-xs rounded-xl transition-all shadow-lg shadow-purple-600/30 hover:brightness-110 mt-2 disabled:opacity-60"
                     >
                       {language === 'ru' ? 'Добавить товар в каталог' : "Tovarni Qo'shish"}
                     </motion.button>
@@ -2653,7 +2787,7 @@ export const AdminPanel: React.FC = () => {
                               >
                                 <div className="flex items-center gap-2">
                                   <img
-                                    src={p.images[0]}
+                                    src={p.images?.[0] || '/products/prod-001.webp'}
                                     alt={p.title}
                                     className="w-10 h-10 object-contain rounded-lg bg-white dark:bg-slate-800 p-0.5 border border-gray-100 dark:border-slate-700"
                                   />
@@ -2952,38 +3086,21 @@ export const AdminPanel: React.FC = () => {
                       </p>
                     </div>
                     <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-500/20">
-                      {totalOrdersCount > 0 
-                        ? (language === 'ru' 
-                            ? `В среднем в месяц: ${formatPrice(Math.round(totalOrdersAmount / 6), true, language)}` 
-                            : `O'rtacha oylik: ${formatPrice(Math.round(totalOrdersAmount / 6), true, language)}`)
-                        : (language === 'ru' ? 'В среднем в месяц: 0 сум' : "O'rtacha oylik: 0 so'm")
-                      }
+                      {language === 'ru'
+                        ? `В среднем в месяц (6 мес): ${formatPrice(Math.round(last6MonthsTotal / 6), true, language)}`
+                        : `O'rtacha oylik (6 oy): ${formatPrice(Math.round(last6MonthsTotal / 6), true, language)}`}
                     </span>
                   </div>
 
                   <div className="h-48 flex items-end justify-between gap-2 sm:gap-4 pt-8 px-2">
-                    {Array.from({ length: 6 }, (_, i) => {
-                      const d = new Date();
-                      d.setDate(1);
-                      d.setMonth(d.getMonth() - (5 - i));
-                      return {
-                        month: (language === 'ru' ? MONTHS_RU : MONTHS_UZ)[d.getMonth()],
-                        key: d.getMonth(),
-                        year: d.getFullYear(),
-                      };
-                    }).map((col, idx) => {
-                      const matchingMonthOrders = orders.filter(o => {
-                        if (!o.createdAt) return false;
-                        const od = new Date(o.createdAt);
-                        return od.getMonth() === col.key && od.getFullYear() === col.year;
-                      });
-                      const monthSum = matchingMonthOrders.reduce((sum, o) => sum + o.totalPrice, 0);
-                      const height = totalOrdersAmount > 0 && monthSum > 0 
-                        ? `${Math.max(10, Math.min(100, Math.round((monthSum / totalOrdersAmount) * 100)))}%` 
-                        : (totalOrdersCount > 0 ? '6%' : '0%');
-                      const valString = totalOrdersAmount > 0 && monthSum > 0 
-                        ? formatPrice(monthSum, true, language) 
-                        : (language === 'ru' ? '0 сум' : "0 so'm");
+                    {last6Months.map((col, idx) => {
+                      const monthLabel = (language === 'ru' ? MONTHS_RU : MONTHS_UZ)[col.key];
+                      const monthSum = col.sum;
+                      // Ustun balandligi eng katta oyga nisbatan (jami summaga emas)
+                      const height = last6MonthsMax > 0 && monthSum > 0
+                        ? `${Math.max(10, Math.min(100, Math.round((monthSum / last6MonthsMax) * 100)))}%`
+                        : (last6MonthsTotal > 0 ? '6%' : '0%');
+                      const valString = formatPrice(monthSum, true, language);
 
                       return (
                         <div key={idx} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group">
@@ -2998,7 +3115,7 @@ export const AdminPanel: React.FC = () => {
                               transition={{ duration: 1.2, delay: idx * 0.1, type: 'spring' }}
                             />
                           </div>
-                          <span className="text-xs font-bold text-gray-600 dark:text-slate-400">{col.month}</span>
+                          <span className="text-xs font-bold text-gray-600 dark:text-slate-400">{monthLabel}</span>
                         </div>
                       );
                     })}
@@ -3216,7 +3333,6 @@ export const AdminPanel: React.FC = () => {
                             onClick={() => {
                               if (window.confirm(language === 'ru' ? `Удалить промокод ${promo.code}?` : `${promo.code} promokodini o'chirishni xohlaysizmi?`)) {
                                 deletePromoCode(promo.id);
-                                addToast(language === 'ru' ? `Промокод ${promo.code} удален!` : `${promo.code} o'chirildi!`, 'info');
                               }
                             }}
                             className="p-1.5 text-gray-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
@@ -3270,7 +3386,7 @@ export const AdminPanel: React.FC = () => {
                 ) : (
                   <div className="divide-y divide-gray-100 dark:divide-slate-700">
                     {orders.map((ord, idx) => {
-                      const initials = ord.customerName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'M';
+                      const initials = (ord.customerName || '').trim().split(/\s+/).map(n => n[0] || '').join('').slice(0, 2).toUpperCase() || 'M';
                       return (
                         <motion.div 
                           key={ord.id}
@@ -3286,8 +3402,8 @@ export const AdminPanel: React.FC = () => {
                               {initials}
                             </div>
                             <div>
-                              <div className="font-bold text-gray-900 dark:text-white hover:text-purple-600 transition-colors">{ord.customerName}</div>
-                              <div className="text-[11px] text-gray-500 dark:text-slate-400">{ord.customerPhone} • {language === 'ru' ? 'ПИНФЛ' : 'PINFL'}: {ord.pinfl || '—'}</div>
+                              <div className="font-bold text-gray-900 dark:text-white hover:text-purple-600 transition-colors">{ord.customerName || '—'}</div>
+                              <div className="text-[11px] text-gray-500 dark:text-slate-400">{ord.customerPhone || '—'} • {language === 'ru' ? 'ПИНФЛ' : 'PINFL'}: {ord.pinfl || '—'}</div>
                             </div>
                           </div>
 
@@ -3379,7 +3495,7 @@ export const AdminPanel: React.FC = () => {
                           </label>
                           <button
                             type="button"
-                            onClick={() => handleCopyWebhook('https://elrizonasiya.vercel.app/api/payment/payme', 'payme')}
+                            onClick={() => handleCopyWebhook(paymeWebhookUrl, 'payme')}
                             className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
                           >
                             <Copy className="w-3 h-3" />
@@ -3389,7 +3505,7 @@ export const AdminPanel: React.FC = () => {
                         <input
                           type="text"
                           readOnly
-                          value="https://elrizonasiya.vercel.app/api/payment/payme"
+                          value={paymeWebhookUrl}
                           className="w-full px-3.5 py-2 rounded-xl bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-[11px] font-mono text-gray-700 dark:text-slate-300 outline-none"
                         />
                       </div>
@@ -3415,9 +3531,15 @@ export const AdminPanel: React.FC = () => {
                           type="password"
                           value={paymeKey}
                           onChange={(e) => setPaymeKey(e.target.value)}
-                          placeholder={language === 'ru' ? "Ключ кассы из личного кабинета Payme" : "Payme shaxsiy kabinetidagi kassa kaliti"}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-xs outline-none focus:border-teal-500 font-mono"
+                          disabled
+                          placeholder={language === 'ru' ? "Задаётся только на сервере: PAYME_KEY" : "Faqat serverda o'rnatiladi: PAYME_KEY"}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-xs outline-none focus:border-teal-500 font-mono disabled:opacity-60 disabled:cursor-not-allowed"
                         />
+                        <span className="text-[10px] text-gray-400 mt-0.5 block">
+                          {language === 'ru'
+                            ? 'Секретный ключ не хранится в браузере. Укажите его в переменных окружения сервера (Vercel → Environment Variables → PAYME_KEY).'
+                            : "Maxfiy kalit brauzerda saqlanmaydi. Uni server muhit o'zgaruvchilariga kiriting (Vercel → Environment Variables → PAYME_KEY)."}
+                        </span>
                       </div>
 
                       <div className="pt-2 flex justify-between items-center border-t border-gray-100 dark:border-slate-800">
@@ -3476,7 +3598,7 @@ export const AdminPanel: React.FC = () => {
                           </label>
                           <button
                             type="button"
-                            onClick={() => handleCopyWebhook('https://elrizonasiya.vercel.app/api/payment/click', 'click')}
+                            onClick={() => handleCopyWebhook(clickWebhookUrl, 'click')}
                             className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
                           >
                             <Copy className="w-3 h-3" />
@@ -3486,7 +3608,7 @@ export const AdminPanel: React.FC = () => {
                         <input
                           type="text"
                           readOnly
-                          value="https://elrizonasiya.vercel.app/api/payment/click"
+                          value={clickWebhookUrl}
                           className="w-full px-3.5 py-2 rounded-xl bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-[11px] font-mono text-gray-700 dark:text-slate-300 outline-none"
                         />
                       </div>
@@ -3526,9 +3648,15 @@ export const AdminPanel: React.FC = () => {
                           type="password"
                           value={clickSecretKey}
                           onChange={(e) => setClickSecretKey(e.target.value)}
-                          placeholder={language === 'ru' ? "Секретный ключ из кабинета Click (Secret Key)" : "Click kabinetidagi maxfiy kalit (Secret Key)"}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500 font-mono"
+                          disabled
+                          placeholder={language === 'ru' ? "Задаётся только на сервере: CLICK_SECRET_KEY" : "Faqat serverda o'rnatiladi: CLICK_SECRET_KEY"}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500 font-mono disabled:opacity-60 disabled:cursor-not-allowed"
                         />
+                        <span className="text-[10px] text-gray-400 mt-0.5 block">
+                          {language === 'ru'
+                            ? 'Секретный ключ не хранится в браузере. Укажите его в переменных окружения сервера (Vercel → Environment Variables → CLICK_SECRET_KEY).'
+                            : "Maxfiy kalit brauzerda saqlanmaydi. Uni server muhit o'zgaruvchilariga kiriting (Vercel → Environment Variables → CLICK_SECRET_KEY)."}
+                        </span>
                       </div>
 
                       <div className="pt-2 flex justify-between items-center border-t border-gray-100 dark:border-slate-800">
@@ -3571,7 +3699,7 @@ export const AdminPanel: React.FC = () => {
                           Скопируйте указанные выше <strong>Webhook URL</strong> в раздел <em>Настройки (URL-уведомления)</em> личного кабинета.
                         </li>
                         <li>
-                          Введите выданные <strong>Merchant ID</strong> и <strong>Secret Key</strong> в поля выше и нажмите <strong>«Сохранить настройки»</strong>. После этого все оплаты клиентов будут поступать прямо на ваш банковский счёт!
+                          Введите выданные <strong>Merchant ID</strong> в поля выше и нажмите <strong>«Сохранить настройки»</strong>, а <strong>Secret Key</strong> (PAYME_KEY / CLICK_SECRET_KEY) добавьте в переменные окружения сервера (Vercel). После этого все оплаты клиентов будут поступать прямо на ваш банковский счёт!
                         </li>
                       </>
                     ) : (
@@ -3583,7 +3711,7 @@ export const AdminPanel: React.FC = () => {
                       Shaxsiy kabinetingizdagi <em>Sozlamalar (URL bildirishnomalar)</em> bo'limiga yuqoridagi <strong>Webhook URL</strong> manzillarini nusxalab qo'ying.
                     </li>
                     <li>
-                      Sizga berilgan <strong>Merchant ID</strong> va <strong>Secret Key</strong> kalitlarini yuqoridagi kataklarga yozib, <strong>«Sozlamalarni saqlash»</strong> tugmasini bosing. Shundan so'ng mijozlar to'lagan barcha pullar to'g'ridan-to'g'ri bank hisob raqamingizga tushadi!
+                      Sizga berilgan <strong>Merchant ID</strong> ni yuqoridagi kataklarga yozib, <strong>«Sozlamalarni saqlash»</strong> tugmasini bosing; <strong>Secret Key</strong> (PAYME_KEY / CLICK_SECRET_KEY) ni esa server muhit o'zgaruvchilariga (Vercel) kiriting. Shundan so'ng mijozlar to'lagan barcha pullar to'g'ridan-to'g'ri bank hisob raqamingizga tushadi!
                     </li>
                       </>
                     )}
@@ -3617,7 +3745,7 @@ export const AdminPanel: React.FC = () => {
                       {language === 'ru' ? 'Договор №' : 'Shartnoma №'} {selectedOrder.contractNumber || selectedOrder.id}
                     </h3>
                     <span className="text-xs text-gray-400">
-                      {language === 'ru' ? 'Дата оформления:' : 'Rasmiylashtirilgan sana:'} {new Date(selectedOrder.createdAt).toLocaleString(language === 'ru' ? 'ru-RU' : 'uz-UZ')}
+                      {language === 'ru' ? 'Дата оформления:' : 'Rasmiylashtirilgan sana:'} {selectedOrder.createdAt && !isNaN(new Date(selectedOrder.createdAt).getTime()) ? new Date(selectedOrder.createdAt).toLocaleString(language === 'ru' ? 'ru-RU' : 'uz-UZ') : '—'}
                     </span>
                   </div>
                 </div>
@@ -3637,11 +3765,11 @@ export const AdminPanel: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-slate-900/60 border border-gray-200 dark:border-slate-700">
                   <div>
                     <span className="text-gray-400 block text-[11px]">{language === 'ru' ? 'Ф.И.О клиента:' : 'Mijoz F.I.Sh:'}</span>
-                    <strong className="text-sm text-gray-900 dark:text-white">{selectedOrder.customerName}</strong>
+                    <strong className="text-sm text-gray-900 dark:text-white">{selectedOrder.customerName || '—'}</strong>
                   </div>
                   <div>
                     <span className="text-gray-400 block text-[11px]">{language === 'ru' ? 'Номер телефона:' : 'Telefon raqami:'}</span>
-                    <strong className="text-sm font-mono text-gray-900 dark:text-white">{selectedOrder.customerPhone}</strong>
+                    <strong className="text-sm font-mono text-gray-900 dark:text-white">{selectedOrder.customerPhone || '—'}</strong>
                   </div>
                   <div>
                     <span className="text-gray-400 block text-[11px]">{language === 'ru' ? 'ПИНФЛ:' : 'JShShIR (PINFL):'}</span>
@@ -3661,7 +3789,15 @@ export const AdminPanel: React.FC = () => {
                       <span>{language === 'ru' ? 'Кредитный скоринг:' : 'Kredit Skoringi:'}</span>
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-400/30">
-                      {selectedOrder.scoringScore || 795} {language === 'ru' ? 'баллов (Отлично)' : "ball (A'lo)"}
+                      {(() => {
+                        const score = selectedOrder.scoringScore || 795;
+                        const grade = score >= 750
+                          ? (language === 'ru' ? 'Отлично' : "A'lo")
+                          : score >= 600
+                            ? (language === 'ru' ? 'Средний' : "O'rtacha")
+                            : (language === 'ru' ? 'Низкий' : 'Past');
+                        return `${score} ${language === 'ru' ? 'баллов' : 'ball'} (${grade})`;
+                      })()}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center pt-1">
@@ -3671,7 +3807,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[10px] text-purple-300 block">{language === 'ru' ? 'Срок:' : 'Muddat:'}</span>
-                      <strong className="text-sm text-white">{selectedOrder.installmentMonths || 12} {language === 'ru' ? 'мес' : 'oy'}</strong>
+                      <strong className="text-sm text-white">{selectedOrder.installmentMonths ? `${selectedOrder.installmentMonths} ${language === 'ru' ? 'мес' : 'oy'}` : (language === 'ru' ? 'Наличные' : 'Naqd')}</strong>
                     </div>
                     <div>
                       <span className="text-[10px] text-purple-300 block">{language === 'ru' ? 'Ежемесячный платёж:' : "Oylik to'lov:"}</span>
@@ -3683,18 +3819,18 @@ export const AdminPanel: React.FC = () => {
                 {/* Items in Contract */}
                 <div className="space-y-2">
                   <span className="font-bold text-gray-700 dark:text-slate-300 block uppercase tracking-wider text-[11px]">
-                    {language === 'ru' ? 'Товары в договоре' : 'Shartnomadagi tovarlar'} ({selectedOrder.items?.length || 1}):
+                    {language === 'ru' ? 'Товары в договоре' : 'Shartnomadagi tovarlar'} ({selectedOrder.items?.length || 0}):
                   </span>
                   <div className="divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden">
                     {selectedOrder.items?.map((item, i) => (
                       <div key={i} className="p-3 bg-white dark:bg-slate-900/50 flex justify-between items-center">
                         <div>
                           <span className="font-bold text-gray-900 dark:text-white block">{item.title}</span>
-                          <span className="text-gray-400 text-[11px]">{item.quantity} {language === 'ru' ? 'шт' : 'dona'} • {formatPrice(item.price, true, language)}</span>
+                          <span className="text-gray-400 text-[11px]">{item.quantity || 1} {language === 'ru' ? 'шт' : 'dona'} • {formatPrice(item.price, true, language)}</span>
                         </div>
                         <div className="text-right">
-                          <span className="font-extrabold text-gray-900 dark:text-white block">{formatPrice(item.price * item.quantity, true, language)}</span>
-                          {item.monthlyPayment && (
+                          <span className="font-extrabold text-gray-900 dark:text-white block">{formatPrice((Number(item.price) || 0) * (Number(item.quantity) || 1), true, language)}</span>
+                          {!!item.monthlyPayment && (
                             <span className="text-[10px] text-purple-600 dark:text-purple-300 font-bold">
                               {formatPrice(item.monthlyPayment, true, language)}/{language === 'ru' ? 'мес' : 'oy'}
                             </span>
@@ -3739,9 +3875,9 @@ export const AdminPanel: React.FC = () => {
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
                     onClick={() => {
+                      if (!window.confirm(language === 'ru' ? `Удалить договор ${selectedOrder.contractNumber || selectedOrder.id}?` : `${selectedOrder.contractNumber || selectedOrder.id} shartnomasini o'chirishni tasdiqlaysizmi?`)) return;
                       deleteOrder(selectedOrder.id);
                       setSelectedOrder(null);
-                      addToast(language === 'ru' ? 'Договор удален' : "Shartnoma o'chirildi", 'warning');
                     }}
                     className="py-2.5 px-4 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 rounded-xl font-bold flex items-center justify-center gap-1.5"
                   >

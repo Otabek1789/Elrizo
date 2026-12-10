@@ -36,10 +36,14 @@ export async function POST(req: Request) {
   const discountType = body?.discountType === 'fixed' ? 'fixed' : 'percentage';
   const discountValue = num(body?.discountValue);
   const minOrderAmount = body?.minOrderAmount == null || body.minOrderAmount === '' ? 0 : num(body.minOrderAmount);
-  const expiresAt = body?.expiresAt ? new Date(body.expiresAt) : null;
+  // Faqat sana kiritilsa ("2026-12-31") — kod o'sha kun Toshkent vaqti bilan oxirigacha amal qiladi
+  const rawExpiry = body?.expiresAt ? String(body.expiresAt).trim() : '';
+  const expiresAt = rawExpiry
+    ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(rawExpiry) ? `${rawExpiry}T23:59:59.999+05:00` : rawExpiry)
+    : null;
 
   if (!/^[A-Z0-9_-]{2,40}$/.test(code)) return Response.json({ ok: false, error: 'invalid_code' }, { status: 400 });
-  if (!(discountValue > 0) || (discountType === 'percentage' && discountValue > 100)) {
+  if (!(discountValue > 0) || (discountType === 'percentage' && discountValue > 100) || discountValue > 1e10) {
     return Response.json({ ok: false, error: 'invalid_discount' }, { status: 400 });
   }
   if (!(minOrderAmount >= 0)) return Response.json({ ok: false, error: 'invalid_min_order' }, { status: 400 });

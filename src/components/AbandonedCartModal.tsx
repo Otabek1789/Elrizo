@@ -9,7 +9,7 @@ import { useNavigate, useLocation } from '@/lib/navigation';
 export const AbandonedCartModal: React.FC = () => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { cart, isAbandonedCartOpen, openAbandonedCart, closeAbandonedCart, activePage, language } = useStore();
+  const { cart, isAbandonedCartOpen, openAbandonedCart, closeAbandonedCart, activePage, language, user, openLoginRequiredModal } = useStore();
   const { t } = useTranslation();
   const [hasTriggeredExitIntent, setHasTriggeredExitIntent] = useState(false);
 
@@ -76,8 +76,17 @@ export const AbandonedCartModal: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200" role="dialog" aria-modal="true">
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl relative animate-in zoom-in-95 border border-purple-100">
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('abandonedCartTitle')}
+      onClick={closeAbandonedCart}
+    >
+      <div
+        className="bg-white rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl relative animate-in zoom-in-95 border border-purple-100"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={closeAbandonedCart}
@@ -131,6 +140,11 @@ export const AbandonedCartModal: React.FC = () => {
             type="button"
             onClick={() => {
               closeAbandonedCart();
+              // Checkout faqat tizimga kirganlar uchun — aks holda u yerdan bosh sahifaga qaytarib yuboriladi
+              if (!user) {
+                openLoginRequiredModal();
+                return;
+              }
               navigate('/checkout');
             }}
             className="w-full py-3.5 bg-gradient-to-r from-uzum-primary to-purple-800 hover:from-purple-800 hover:to-indigo-900 text-white font-black text-sm rounded-xl shadow-lg shadow-purple-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer"

@@ -50,7 +50,11 @@ export async function POST(req: Request) {
   }
   if (error) {
     const conflict = error.code === '23505';
-    return Response.json({ ok: false, error: conflict ? 'already_exists' : error.message }, { status: conflict ? 409 : 500 });
+    if (!conflict) console.error('Sharhni saqlashda xatolik:', error);
+    return Response.json(
+      { ok: false, error: conflict ? 'already_exists' : isAdmin ? error.message : 'server_error' },
+      { status: conflict ? 409 : 500 }
+    );
   }
   return Response.json({ ok: true });
 }

@@ -14,11 +14,12 @@ export const ComparisonBar: React.FC = () => {
   } = useStore();
   const { t, language } = useTranslation();
 
-  if (comparisonList.length === 0) return null;
-
   const comparedProducts = comparisonList
     .map(id => products.find(p => p.id === id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  // Ro'yxatdagi id lar o'chirilgan tovarlarga tegishli bo'lsa ham bo'sh panel ko'rsatilmaydi
+  if (comparedProducts.length === 0) return null;
 
   return (
     <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-2xl animate-in slide-in-from-bottom duration-300">
@@ -36,7 +37,7 @@ export const ComparisonBar: React.FC = () => {
                 className="relative group shrink-0 w-11 h-11 rounded-lg bg-slate-800 dark:bg-slate-700 border border-slate-700 p-1 flex items-center justify-center"
               >
                 <img 
-                  src={product.images[0]} 
+                  src={product.images?.[0] || '/products/placeholder.svg'} 
                   alt={product.title} 
                   className="w-full h-full object-contain rounded"
                 />
@@ -77,6 +78,7 @@ export const ComparisonBar: React.FC = () => {
             onClick={clearComparison}
             className="p-2 text-slate-400 hover:text-red-400 transition-colors text-xs flex items-center gap-1 cursor-pointer"
             title={language === 'ru' ? "Очистить все" : "Hammasini tozalash"}
+            aria-label={language === 'ru' ? "Очистить все" : "Hammasini tozalash"}
           >
             <Trash2 className="w-4 h-4" />
             <span className="hidden md:inline text-xs">{t('clearAll')}</span>

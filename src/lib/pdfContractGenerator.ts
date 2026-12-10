@@ -28,33 +28,51 @@ const addMonthsClamped = (base: Date, monthsToAdd: number): Date => {
   return d;
 };
 
-export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz') => {
+// Sanani tanlangan tilda DD.MM.YYYY ko'rinishida (brauzerlarda 'uz-UZ' lokali turlicha chiqadi)
+const formatDate = (d: Date): string =>
+  `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+
+/** Shartnoma oynasi ochilsa true, brauzer pop-up'ni bloklasa false qaytaradi */
+export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz'): boolean => {
   const isRu = lang === 'ru';
+  const isInstallment = order.paymentMode !== 'full';
   const contractNumber = escapeHtml(order.contractNumber || `ELR-${Date.now().toString().slice(-6)}`);
   const parsedCreated = new Date(order.createdAt || Date.now());
   const startDate = Number.isNaN(parsedCreated.getTime()) ? new Date() : parsedCreated;
-  const dateStr = startDate.toLocaleDateString(isRu ? 'ru-RU' : 'uz-UZ');
-  const months = order.installmentMonths || 12;
-  const monthlyAmount = order.monthlyPayment || Math.round(order.totalPrice / months);
+  const dateStr = formatDate(startDate);
+  const totalPrice = Math.max(0, Number(order.totalPrice) || 0);
+  const months = Math.max(1, Math.floor(Number(order.installmentMonths) || 12));
+  const monthlyAmount = Math.max(0, Math.round(Number(order.monthlyPayment) || totalPrice / months));
   const customerName = escapeHtml(order.customerName || (isRu ? 'Клиент' : 'Mijoz'));
+
+  // Ustamali (0-0-12 bo'lmagan) tovarlarda oylik × muddat naqd narxdan katta bo'ladi.
+  // Yaxlitlash farqi (har oyga ≤ 1 so'm) ustama hisoblanmaydi.
+  const hasMarkup = isInstallment && monthlyAmount * months - totalPrice > months;
+  const scheduleTotal = hasMarkup ? monthlyAmount * months : totalPrice;
 
   // Generate schedule rows
   let scheduleRowsHtml = '';
 
-  for (let i = 1; i <= months; i++) {
-    const payDate = addMonthsClamped(startDate, i);
-    const dateFormatted = payDate.toLocaleDateString(isRu ? 'ru-RU' : 'uz-UZ');
-    const remaining = Math.max(0, order.totalPrice - (monthlyAmount * i));
+  if (isInstallment) {
+    let paid = 0;
+    for (let i = 1; i <= months; i++) {
+      const payDate = addMonthsClamped(startDate, i);
+      const dateFormatted = formatDate(payDate);
+      // Oxirgi oyda yaxlitlash qoldig'i yopiladi — to'lovlar yig'indisi jami summaga teng bo'ladi
+      const amount = i === months ? Math.max(0, scheduleTotal - paid) : Math.min(monthlyAmount, Math.max(0, scheduleTotal - paid));
+      paid += amount;
+      const remaining = Math.max(0, scheduleTotal - paid);
 
-    scheduleRowsHtml += `
+      scheduleRowsHtml += `
       <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
-        <td style="padding: 6px 8px; font-weight: bold; text-align: center;">${i}-${isRu ? 'й месяц' : 'oy'}</td>
+        <td style="padding: 6px 8px; font-weight: bold; text-align: center;">${isRu ? `${i}-й месяц` : `${i}-oy`}</td>
         <td style="padding: 6px 8px; text-align: center;">${dateFormatted}</td>
-        <td style="padding: 6px 8px; font-weight: 700; color: #640199; text-align: right;">${formatPrice(monthlyAmount, true, lang)}</td>
+        <td style="padding: 6px 8px; font-weight: 700; color: #640199; text-align: right;">${formatPrice(amount, true, lang)}</td>
         <td style="padding: 6px 8px; text-align: right; color: #64748b;">${formatPrice(remaining, true, lang)}</td>
         <td style="padding: 6px 8px; text-align: center; color: #059669; font-weight: 600;">${isRu ? 'Запланировано' : 'Rejalashtirilgan'}</td>
       </tr>
     `;
+    }
   }
 
   // Generate items list
@@ -73,8 +91,41 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
   const printWindow = window.open('', '_blank', 'width=900,height=800');
   if (!printWindow) {
     console.warn("Pop-up blocked. Please allow pop-ups for contract printing.");
-    return;
+    return false;
   }
+
+  const contractTitle = isInstallment
+    ? (isRu ? `ДОГОВОР РАССРОЧКИ № ${contractNumber}` : `MUDDATLI TO'LOV VA NASIYA SAVDO SHARTNOMASI № ${contractNumber}`)
+    : (isRu ? `ДОГОВОР КУПЛИ-ПРОДАЖИ № ${contractNumber}` : `OLDI-SOTDI SHARTNOMASI № ${contractNumber}`);
+
+  const scheduleSectionHtml = isInstallment
+    ? `
+      <h4 style="margin: 15px 0 8px 0; color: #1e1b4b;">${
+        isRu
+          ? `2. График рассрочки (${months} мес${hasMarkup ? '' : ', 0% переплаты'}):`
+          : `2. Muddatli to'lov grafigi (${months} oy${hasMarkup ? '' : ', 0% ustama bilan'}):`
+      }</h4>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 60px; text-align: center;">${isRu ? 'Месяц' : 'Oy'}</th>
+            <th style="text-align: center;">${isRu ? 'Срок оплаты' : "To'lov muddati"}</th>
+            <th style="text-align: right;">${isRu ? 'Сумма платежа' : "Oylik to'lov summasi"}</th>
+            <th style="text-align: right;">${isRu ? 'Остаток' : 'Qoldiq summa'}</th>
+            <th style="width: 120px; text-align: center;">${isRu ? 'Статус' : 'Holat'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${scheduleRowsHtml}
+        </tbody>
+      </table>`
+    : `
+      <h4 style="margin: 15px 0 8px 0; color: #1e1b4b;">${isRu ? '2. Условия оплаты:' : "2. To'lov shartlari:"}</h4>
+      <div class="box">${
+        isRu
+          ? 'Полная единовременная оплата (онлайн или наличными при получении). Рассрочка не применяется.'
+          : "To'liq bir martalik to'lov (onlayn yoki qabul qilganda naqd). Muddatli to'lov qo'llanilmaydi."
+      }</div>`;
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -193,7 +244,7 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
       </div>
 
       <div class="contract-title">
-        ${isRu ? `ДОГОВОР РАССРОЧКИ № ${contractNumber}` : `MUDDATLI TO'LOV VA NASIYA SAVDO SHARTNOMASI № ${contractNumber}`}
+        ${contractTitle}
       </div>
 
       <div class="box">
@@ -204,13 +255,13 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
               "ELRIZO SAVDO" MCHJ<br>
               STIR / INN: 308945124<br>
               H/R: 20208000900123456001<br>
-              Bank: AT "Ipoteka Bank" Toshkent filiali<br>
+              ${isRu ? 'Банк: АО "Ипотека Банк", Ташкентский филиал' : 'Bank: AT "Ipoteka Bank" Toshkent filiali'}<br>
               MFO: 00424
             </td>
             <td style="width: 50%; vertical-align: top;">
               <strong>${isRu ? 'ПОКУПАТЕЛЬ:' : 'XARIDOR:'}</strong><br>
               ${isRu ? 'Ф.И.О:' : 'F.I.Sh:'} <b>${customerName}</b><br>
-              ${isRu ? 'ПИНФЛ:' : 'JShShIR (PINFL):'} <b>${escapeHtml(order.pinfl || '-')}</b><br>
+              ${isRu ? 'ПИНФЛ:' : 'JShShIR (PINFL):'} <b>${escapeHtml(order.pinfl || '—')}</b><br>
               ${isRu ? 'Телефон:' : 'Telefon:'} <b>${escapeHtml(order.customerPhone || '-')}</b><br>
               ${isRu ? 'Адрес:' : 'Manzil:'} <b>${escapeHtml(order.deliveryAddress || (isRu ? 'Узбекистан' : "O'zbekiston"))}</b>
             </td>
@@ -240,25 +291,11 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
         </tbody>
       </table>
 
-      <h4 style="margin: 15px 0 8px 0; color: #1e1b4b;">${isRu ? `2. График рассрочки (${months} мес, 0% переплаты):` : `2. Muddatli to'lov grafigi (${months} oy, 0% ustama bilan):`}</h4>
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 60px; text-align: center;">${isRu ? 'Месяц' : 'Oy'}</th>
-            <th style="text-align: center;">${isRu ? 'Срок оплаты' : "To'lov muddati"}</th>
-            <th style="text-align: right;">${isRu ? 'Сумма платежа' : "Oylik to'lov summasi"}</th>
-            <th style="text-align: right;">${isRu ? 'Остаток' : 'Qoldiq summa'}</th>
-            <th style="width: 120px; text-align: center;">${isRu ? 'Статус' : 'Holat'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${scheduleRowsHtml}
-        </tbody>
-      </table>
+      ${scheduleSectionHtml}
 
       <div style="display: flex; justify-content: space-between; background: #faf5ff; border: 1px solid #d8b4fe; padding: 10px 14px; border-radius: 8px; font-weight: bold; margin-bottom: 20px;">
         <span style="color: #640199;">${isRu ? 'Итоговая сумма к оплате:' : "Jami to'lov miqdori:"}</span>
-        <span style="font-size: 14px; color: #640199;">${formatPrice(order.totalPrice, true, lang)}</span>
+        <span style="font-size: 14px; color: #640199;">${formatPrice(scheduleTotal, true, lang)}</span>
       </div>
 
       <div class="seal-box">
@@ -292,4 +329,5 @@ export const generateAndPrintContract = (order: Order, lang: 'uz' | 'ru' = 'uz')
   printWindow.document.open();
   printWindow.document.write(htmlContent);
   printWindow.document.close();
+  return true;
 };

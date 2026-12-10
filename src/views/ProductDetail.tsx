@@ -35,6 +35,8 @@ import { useTranslation, getCategoryTitle } from '../utils/translations';
 import { sendProductToTelegram } from '../utils/telegramBot';
 import { DEFAULT_PRODUCT_COLORS } from '../data/mockReviews';
 import { getStorageOptions, isPhoneProduct as checkIsPhoneProduct } from '../utils/productVariants';
+import { ProductGridSkeleton } from '../components/ProductCardSkeleton';
+import type { Product } from '../types';
 
 const SPEC_KEY_MAP: Record<string, string> = {
   'Brend': 'Бренд',
@@ -82,10 +84,61 @@ const SPEC_KEY_MAP: Record<string, string> = {
 
 export const ProductDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const products = useStore((s) => s.products);
+  const selectedProductId = useStore((s) => s.selectedProductId);
+  const isCloudSyncing = useStore((s) => s.isCloudSyncing);
+  const { t, language } = useTranslation();
+  const [hasMounted, setHasMounted] = useState(false);
+  useEffect(() => setHasMounted(true), []);
+
+  // URL dagi id ustuvor; topilmasa boshqa (birinchi) mahsulotni ko'rsatib yubormaymiz
+  let targetId: string | null = selectedProductId;
+  if (id) {
+    try {
+      targetId = decodeURIComponent(String(id));
+    } catch {
+      targetId = String(id);
+    }
+  }
+  const product = targetId ? products.find((p) => p.id === targetId) : undefined;
+
+  if (!product) {
+    // Bulutdan (Supabase) mahsulotlar hali yuklanayotgan bo'lishi mumkin
+    if (!hasMounted || isCloudSyncing) {
+      return (
+        <div className="max-w-7xl mx-auto px-4 py-6 pb-24 md:pb-8">
+          <ProductGridSkeleton count={4} />
+        </div>
+      );
+    }
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center space-y-4 pb-24 md:pb-16">
+        <h1 className="text-2xl font-black text-gray-900">
+          {language === 'ru' ? 'Товар не найден' : 'Mahsulot topilmadi'}
+        </h1>
+        <p className="text-sm text-gray-500">
+          {language === 'ru'
+            ? 'Запрашиваемый товар удалён или временно недоступен.'
+            : "Qidirilgan mahsulot o'chirilgan yoki vaqtincha mavjud emas."}
+        </p>
+        <Link
+          to="/catalog"
+          className="inline-flex px-6 py-3 rounded-2xl bg-uzum-primary hover:bg-uzum-hover text-white font-extrabold text-sm transition-colors"
+        >
+          {t('goToCatalog')}
+        </Link>
+      </div>
+    );
+  }
+
+  // key: boshqa mahsulotga o'tilganda barcha lokal holat (rasm, rang, xotira, miqdor, forma) toza boshlanadi
+  return <ProductDetailContent key={product.id} product={product} />;
+};
+
+const ProductDetailContent: React.FC<{ product: Product }> = ({ product }) => {
   const navigate = useNavigate();
 
   const {
-    selectedProductId,
     products,
     navigateToCategory,
     toggleFavorite,
@@ -107,7 +160,6 @@ export const ProductDetail: React.FC = () => {
   } = useStore();
   const { t, language } = useTranslation();
 
-  const product = products.find((p) => p.id === id || p.id === selectedProductId) || products[0];
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [imageError, setImageError] = useState(false);
   const fallbackDetailImg = '/products/placeholder.svg';
@@ -173,13 +225,27 @@ export const ProductDetail: React.FC = () => {
 
   const availableStorage = useMemo(() => getStorageOptions(product), [product]);
 
-  const [selectedColor, setSelectedColor] = useState(availableColors[0] || null);
-  const [selectedStorage, setSelectedStorage] = useState(availableStorage[0] || null);
+  // Tanlov indeks/o'lcham bo'yicha saqlanadi: til almashganda (rang nomlari tarjima qilinadi) yoki
+  // mahsulotlar bulutdan qayta yuklanganda foydalanuvchi tanlovi birinchi variantga qaytib ketmaydi
+  const [selectedColorIdx, setSelectedColorIdx] = useState(0);
+  const [selectedStorageSize, setSelectedStorageSize] = useState<string | null>(null);
+  const selectedColor = availableColors[selectedColorIdx] || availableColors[0] || null;
+  const selectedStorage =
+    availableStorage.find((opt) => opt.size === selectedStorageSize) || availableStorage[0] || null;
 
-  useEffect(() => {
-    setSelectedColor(availableColors[0] || null);
-    setSelectedStorage(availableStorage[0] || null);
-  }, [availableColors, availableStorage]);
+  // Rangga biriktirilgan rasmlar bo'lsa (colors[].images / colors[].image) — galereya shu rangdan boshlanadi
+  const galleryImages = useMemo(() => {
+    const base = (product.images || []).filter(Boolean);
+    const color = selectedColor as { image?: string; images?: string[] } | null;
+    const colorImgs = (color?.images && color.images.length > 0
+      ? color.images
+      : color?.image
+      ? [color.image]
+      : []
+    ).filter(Boolean);
+    if (colorImgs.length === 0) return base;
+    return [...colorImgs, ...base.filter((img) => !colorImgs.includes(img))];
+  }, [product.images, selectedColor]);
 
   // Dynamic price based on selected storage (faqat telefonlar uchun)
   const effectivePrice = isPhoneProduct && selectedStorage?.priceOffset
@@ -282,12 +348,8 @@ export const ProductDetail: React.FC = () => {
         'info'
       );
     } else {
+      // addToComparison o'zi natija haqida xabar beradi (qo'shildi / allaqachon bor / 4 tadan oshdi)
       addToComparison(product.id);
-      addToast(
-        language === 'ru'
-          ? 'Товар добавлен к сравнению' : "Taqqoslashga qo'shildi",
-        'success'
-      );
     }
   };
 
@@ -355,11 +417,7 @@ export const ProductDetail: React.FC = () => {
       setNewReviewComment('');
       setNewReviewImages([]);
       setIsSubmittingReview(false);
-      addToast(
-        language === 'ru'
-          ? 'Ваш отзыв принят и опубликован!' : 'Sharhingiz qabul qilindi va chop etildi!',
-        'success'
-      );
+      // Muvaffaqiyat xabarini addReview o'zi ko'rsatadi (ikki marta chiqmasligi uchun bu yerda yo'q)
     }, 400);
   };
 
@@ -395,10 +453,15 @@ export const ProductDetail: React.FC = () => {
         <div className="lg:col-span-5 flex flex-col-reverse sm:flex-row gap-3">
           {/* Thumbnails */}
           <div className="flex sm:flex-col gap-2 overflow-x-auto sm:overflow-y-auto sm:max-h-[480px] no-scrollbar">
-            {product.images.map((img, idx) => (
+            {galleryImages.map((img, idx) => (
               <button
-                key={idx}
-                onClick={() => setSelectedImageIndex(idx)}
+                key={`${img}-${idx}`}
+                type="button"
+                aria-label={`${product.title} — ${idx + 1}`}
+                onClick={() => {
+                  setSelectedImageIndex(idx);
+                  setImageError(false);
+                }}
                 className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 transition-all shrink-0 bg-white dark:bg-slate-800 p-1 ${
                   selectedImageIndex === idx
                     ? 'border-uzum-primary shadow-sm ring-2 ring-purple-100 dark:ring-purple-900/50'
@@ -418,13 +481,13 @@ export const ProductDetail: React.FC = () => {
           {/* Main Big Image (Click to Zoom Lightbox) */}
           <div
             onClick={() => {
-              const gallery = !imageError && product.images && product.images.length > 0 ? product.images : [fallbackDetailImg];
+              const gallery = !imageError && galleryImages.length > 0 ? galleryImages : [fallbackDetailImg];
               setLightboxState({ images: gallery, index: selectedImageIndex });
             }}
             className="group/img flex-1 relative aspect-square bg-white dark:bg-slate-800/90 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-hidden flex items-center justify-center shadow-sm cursor-zoom-in"
           >
             <img
-              src={!imageError && product.images && product.images.length > 0 ? (product.images[selectedImageIndex] || product.images[0] || fallbackDetailImg) : fallbackDetailImg}
+              src={!imageError && galleryImages.length > 0 ? (galleryImages[selectedImageIndex] || galleryImages[0] || fallbackDetailImg) : fallbackDetailImg}
               alt={product.title}
               onError={() => setImageError(true)}
               className="w-full h-full object-contain pt-10 pb-4 px-6 transition-all duration-300 group-hover/img:scale-[1.03]"
@@ -453,6 +516,9 @@ export const ProductDetail: React.FC = () => {
             <div className="absolute top-3 right-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
               {/* Compare Button */}
               <button
+                type="button"
+                aria-pressed={isCompared}
+                aria-label={isCompared ? t('productCompareRemoveTooltip') : t('productCompareAddTooltip')}
                 onClick={handleToggleComparison}
                 className={`p-2.5 rounded-full shadow-sm border transition-all ${
                   isCompared
@@ -468,6 +534,8 @@ export const ProductDetail: React.FC = () => {
               </button>
 
               <button
+                type="button"
+                aria-label={t('shareBtn')}
                 onClick={handleShare}
                 className="p-2.5 rounded-full bg-white/90 dark:bg-slate-700/90 hover:bg-white text-gray-500 hover:text-gray-900 dark:text-slate-300 dark:hover:text-white shadow-sm border border-gray-200/60 dark:border-slate-700 transition-colors"
                 title={t('shareBtn')}
@@ -476,6 +544,9 @@ export const ProductDetail: React.FC = () => {
               </button>
 
               <button
+                type="button"
+                aria-label={t('addToFavoritesTitle')}
+                aria-pressed={favorite}
                 onClick={() => toggleFavorite(product.id)}
                 className="p-2.5 rounded-full bg-white/90 dark:bg-slate-700/90 hover:bg-white text-gray-400 hover:text-rose-500 dark:text-slate-300 dark:hover:text-rose-400 shadow-sm border border-gray-200/60 dark:border-slate-700 transition-colors"
                 title={t('addToFavoritesTitle')}
@@ -543,7 +614,12 @@ export const ProductDetail: React.FC = () => {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => setSelectedColor(color)}
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setSelectedColorIdx(idx);
+                        setSelectedImageIndex(0);
+                        setImageError(false);
+                      }}
                       className={`group relative flex items-center gap-2 p-1.5 rounded-xl border-2 transition-all cursor-pointer ${
                         isSelected
                           ? 'border-primary-600 bg-primary-50/50 dark:bg-primary-950/30 ring-2 ring-primary-500/20'
@@ -587,7 +663,8 @@ export const ProductDetail: React.FC = () => {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => setSelectedStorage(opt)}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedStorageSize(opt.size)}
                       className={`py-2 px-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
                         isSelected
                           ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-bold ring-2 ring-indigo-500/20 shadow-sm'
@@ -649,6 +726,8 @@ export const ProductDetail: React.FC = () => {
               <span className="text-xs font-bold text-gray-600 dark:text-slate-300">{t('quantityLabel')}</span>
               <div className="flex items-center border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden bg-gray-50 dark:bg-slate-900">
                 <button
+                  type="button"
+                  aria-label="-1"
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   className="px-3 py-1.5 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-800 font-bold transition-colors"
                 >
@@ -658,6 +737,8 @@ export const ProductDetail: React.FC = () => {
                   {quantity}
                 </span>
                 <button
+                  type="button"
+                  aria-label="+1"
                   onClick={() => setQuantity(hasStockLimit ? Math.max(1, Math.min(product.stockCount, quantity + 1)) : quantity + 1)}
                   className="px-3 py-1.5 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-800 font-bold transition-colors"
                 >
@@ -812,7 +893,7 @@ export const ProductDetail: React.FC = () => {
         {activeTab === 'specs' && (
           <div className="max-w-2xl">
             <div className="divide-y divide-gray-100">
-              {Object.entries(product.specs).map(([key, value]) => (
+              {Object.entries(product.specs || {}).map(([key, value]) => (
                 <div key={key} className="py-3 flex justify-between text-xs sm:text-sm">
                   <span className="text-gray-500 font-medium">
                     {language === 'ru' && SPEC_KEY_MAP[key] ? SPEC_KEY_MAP[key] : key}
@@ -859,13 +940,12 @@ export const ProductDetail: React.FC = () => {
 
               {/* Star distribution bars */}
               <div className="md:col-span-2 space-y-2 flex flex-col justify-center">
-                {[
-                  { star: 5, pct: 88, count: 24 },
-                  { star: 4, pct: 9, count: 3 },
-                  { star: 3, pct: 3, count: 1 },
-                  { star: 2, pct: 0, count: 0 },
-                  { star: 1, pct: 0, count: 0 },
-                ].map((row) => (
+                {[5, 4, 3, 2, 1].map((star) => {
+                  // Haqiqiy sharhlar asosida taqsimot (oldin qattiq yozilgan soxta foizlar edi)
+                  const count = productReviews.filter((r) => Math.round(r.rating) === star).length;
+                  const pct = productReviews.length > 0 ? Math.round((count / productReviews.length) * 100) : 0;
+                  return { star, pct, count };
+                }).map((row) => (
                   <div key={row.star} className="flex items-center gap-3 text-xs">
                     <span className="w-6 font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
                       {row.star} <Star className="w-3 h-3 fill-amber-400 text-amber-400 inline" />
@@ -903,6 +983,8 @@ export const ProductDetail: React.FC = () => {
                         <button
                           key={s}
                           type="button"
+                          aria-label={`${s} / 5`}
+                          aria-pressed={s === newReviewRating}
                           onClick={() => setNewReviewRating(s)}
                           className="p-1 hover:scale-110 transition-transform"
                         >
@@ -977,7 +1059,7 @@ export const ProductDetail: React.FC = () => {
                   </label>
                   {newReviewImages.map((img, i) => (
                     <div key={i} className="relative w-10 h-10 rounded-lg overflow-hidden border border-gray-200 bg-gray-50">
-                      <img src={img} alt="review" className="w-full h-full object-cover" />
+                      <img src={img} alt="" className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => setNewReviewImages(prev => prev.filter((_, idx) => idx !== i))}
@@ -1027,7 +1109,7 @@ export const ProductDetail: React.FC = () => {
                         <div className="flex items-center gap-3">
                           {/* Avatar Initials */}
                           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-500 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">
-                            {rev.userName.slice(0, 2).toUpperCase()}
+                            {(rev.userName || '?').slice(0, 2).toUpperCase()}
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
@@ -1083,7 +1165,7 @@ export const ProductDetail: React.FC = () => {
                             <img
                               key={idx}
                               src={imgUrl}
-                              alt="Customer review photo"
+                              alt={product.title}
                               onClick={() => setLightboxState({ images: rev.images!, index: idx })}
                               className="w-16 h-16 rounded-xl object-contain bg-slate-50 border border-slate-200 p-1 cursor-zoom-in hover:scale-105 transition-transform"
                             />

@@ -19,7 +19,10 @@ export async function GET(req: Request) {
     .eq('email', session.email)
     .maybeSingle();
 
-  if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+  if (error) {
+    console.error('Profilni o\'qishda xatolik:', error);
+    return Response.json({ ok: false, error: 'server_error' }, { status: 500 });
+  }
 
   // Keshbek tarixi (jadval bo'lmasa bo'sh)
   const { data: txs } = await getSupabaseAdmin()
@@ -47,7 +50,9 @@ export async function PUT(req: Request) {
   for (const key of EDITABLE) {
     if (body?.[key] !== undefined) {
       const v = body[key];
-      payload[key] = typeof v === 'string' ? v.slice(0, 1000) : v;
+      // Faqat matn yoki null (obyekt/massiv kabi kutilmagan turlar ustunga yozilmaydi)
+      if (typeof v === 'string') payload[key] = v.slice(0, 1000);
+      else if (v === null) payload[key] = null;
     }
   }
 
@@ -64,6 +69,9 @@ export async function PUT(req: Request) {
   };
 
   const { error } = await db.from('user_profiles').upsert(row, { onConflict: 'email' });
-  if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+  if (error) {
+    console.error('Profilni saqlashda xatolik:', error);
+    return Response.json({ ok: false, error: 'server_error' }, { status: 500 });
+  }
   return Response.json({ ok: true });
 }

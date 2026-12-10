@@ -71,9 +71,29 @@ function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
+/**
+ * Barcha tokenlar bitta kalit bilan imzolanadi, shuning uchun sessiya cookie'siga boshqa turdagi
+ * imzolangan token (kirish challenge'i, OTP challenge, telefon tokeni) qo'yilsa — u sessiya sifatida
+ * qabul qilinmasligi uchun shaklini tekshiramiz.
+ */
+function isSessionShape(p: any): p is Session {
+  return (
+    !!p &&
+    typeof p === 'object' &&
+    !('kind' in p) &&
+    !('codeHash' in p) &&
+    typeof p.sub === 'string' &&
+    p.sub.length > 0 &&
+    typeof p.email === 'string' &&
+    p.email.length > 0 &&
+    (p.role === 'admin' || p.role === 'user')
+  );
+}
+
 export function getSession(req: Request): Session | null {
   try {
-    return verifyToken<Session>(readCookie(req, COOKIE_NAME));
+    const payload = verifyToken<Session>(readCookie(req, COOKIE_NAME));
+    return isSessionShape(payload) ? payload : null;
   } catch {
     return null;
   }
@@ -121,6 +141,7 @@ export function requireSession(req: Request): Session | Response {
 // ---------- Telegram tasdiqlash kodi (stateless challenge) ----------
 
 interface TelegramChallenge {
+  kind?: 'tg_login'; // eski (kind'siz) challenge'lar ham 5 daqiqa davomida qabul qilinadi
   chatId: string;
   username: string;
   nonce: string;
@@ -141,6 +162,7 @@ export function generateLoginCode(): string {
 export function createTelegramChallenge(chatId: string, username: string, code: string): string {
   const nonce = crypto.randomBytes(12).toString('hex');
   const challenge: TelegramChallenge = {
+    kind: 'tg_login',
     chatId: String(chatId),
     username: username.toLowerCase().replace(/^@/, ''),
     nonce,
@@ -154,7 +176,7 @@ export function verifyTelegramChallenge(
   token: string,
   code: string
 ): { ok: true; chatId: string; username: string; nonce: string } | { ok: false; nonce?: string } {
-  const ch = verifyToken<TelegramChallenge>(token);
+  const ch = readTelegramChallenge(token);
   if (!ch) return { ok: false };
   const a = Buffer.from(hashCode(code, ch.nonce));
   const b = Buffer.from(ch.codeHash);
@@ -163,5 +185,35 @@ export function verifyTelegramChallenge(
 }
 
 export function readTelegramChallenge(token: string): TelegramChallenge | null {
-  return verifyToken<TelegramChallenge>(token);
+  const ch = verifyToken<TelegramChallenge>(token) as any;
+  // Boshqa turdagi imzolangan tokenlar (sessiya, OTP, telefon tokeni) challenge sifatida qabul qilinmaydi
+  if (
+    !ch ||
+    (ch.kind !== undefined && ch.kind !== 'tg_login') ||
+    'role' in ch ||
+    typeof ch.chatId !== 'string' ||
+    !ch.chatId ||
+    typeof ch.username !== 'string' ||
+    typeof ch.nonce !== 'string' ||
+    typeof ch.codeHash !== 'string'
+  ) {
+    return null;
+  }
+  return ch as TelegramChallenge;
+}
+
+/** Telegram administratorlarining chat ID lari: TELEGRAM_ADMIN_CHAT_ID + (vergul bilan) TELEGRAM_ADMIN_CHAT_IDS */
+export function getAdminTelegramChatIds(): string[] {
+  const ids = [process.env.TELEGRAM_ADMIN_CHAT_ID || '7373118052', ...(process.env.TELEGRAM_ADMIN_CHAT_IDS || '').split(',')];
+  return ids.map((v) => v.trim()).filter(Boolean);
+}
+
+/**
+ * Telegram orqali kirgan foydalanuvchi admin bo'ladimi. Username'ning o'zi yetarli emas: username'lar
+ * o'zgaradi va bo'shab qoladi (masalan "otabek" begona odamga tegishli bo'lishi mumkin), shuning uchun
+ * kod yuborilgan chat ham administrator chati bo'lishi shart.
+ */
+export function isAdminTelegramLogin(username: string, chatId: string): boolean {
+  const u = String(username || '').toLowerCase().replace(/^@/, '');
+  return ADMIN_TG_USERNAMES.includes(u) && getAdminTelegramChatIds().includes(String(chatId));
 }

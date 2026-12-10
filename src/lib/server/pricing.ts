@@ -51,7 +51,19 @@ export type PricingError =
   | { error: 'invalid_items' }
   | { error: 'unknown_product'; productId: string }
   | { error: 'price_mismatch'; productId: string; expected: number[] }
+  | { error: 'out_of_stock'; productId: string }
 ;
+
+/**
+ * Promokod muddati tugaganmi. Faqat sana ("2026-12-31") berilgan bo'lsa — o'sha kun Toshkent vaqti bilan
+ * oxirigacha amal qiladi (aks holda UTC yarim tunda, ya'ni Toshkentda soat 05:00 da tugab qolardi).
+ */
+export function isPromoExpired(expiresAt: string | undefined | null, now = Date.now()): boolean {
+  if (!expiresAt) return false;
+  const raw = String(expiresAt).trim();
+  const ts = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(`${raw}T23:59:59.999+05:00`) : Date.parse(raw);
+  return Number.isFinite(ts) ? ts < now : false;
+}
 
 const toNum = (v: unknown) => {
   const n = Number(v);
@@ -143,12 +155,13 @@ function normalizeMonths(v: unknown): Months | null {
   return (ALLOWED_MONTHS as readonly number[]).includes(n) ? (n as Months) : null;
 }
 
-const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+// Telefonni solishtirish uchun oxirgi 9 raqam: "+998 90 123 45 67", "998901234567" va "901234567" bir xil
+const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-9);
 
 /** Shu telefon raqami bu promokodni avval ishlatganmi (bekor qilingan buyurtmalar hisobga olinmaydi) */
 async function promoUsedByPhone(code: string, phone: string): Promise<boolean> {
   const phoneDigits = digits(phone);
-  if (!phoneDigits) return false;
+  if (phoneDigits.length < 9) return false;
   try {
     const { data, error } = await getSupabaseAdmin()
       .from('nasiya_orders')
@@ -182,6 +195,7 @@ export async function priceOrder(body: any): Promise<PricingResult | PricingErro
     const productId = String(raw.productId);
     const entry = catalog.get(productId);
     if (!entry) return { error: 'unknown_product', productId };
+    if (!entry.inStock) return { error: 'out_of_stock', productId };
 
     const quantity = Math.max(1, Math.min(100, Math.floor(toNum(raw.quantity) || 1)));
     // Brauzer tanlangan variant narxini yuboradi — u ruxsat etilganlardan biri bo'lishi kerak
@@ -211,7 +225,7 @@ export async function priceOrder(body: any): Promise<PricingResult | PricingErro
   const rawPromo = String(body?.promoCode ?? '').trim().toUpperCase();
   if (rawPromo) {
     const promo = /^[A-Z0-9_-]{2,40}$/.test(rawPromo) ? await findPromo(rawPromo) : null;
-    const expired = promo?.expiresAt ? new Date(promo.expiresAt).getTime() < Date.now() : false;
+    const expired = isPromoExpired(promo?.expiresAt);
     // Yaroqsiz promokod buyurtmani to'xtatmaydi — faqat chegirma berilmaydi
     if (!promo || !promo.isActive || expired) {
       promoRejected = 'invalid_promo';

@@ -40,7 +40,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const isCompared = comparisonList.includes(product.id);
 
   // 12 oylik nasiya to'lovi
-  const monthlyPayment = calculateMonthlyPaymentQuick(product.price, 12);
+  // Mahsulot sahifasidagi bilan bir xil: 0-0-12 bo'lmagan tovarlarda ustama hisobga olinadi
+  const monthlyPayment = calculateMonthlyPaymentQuick(product.price, 12, product.hasZeroDown !== false);
   const isOutOfStock = product.inStock === false || (typeof product.stockCount === 'number' && product.stockCount <= 0);
 
   const handleCardClick = () => {
@@ -127,7 +128,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         <img
           src={currentImg}
           alt={product.title}
-          onError={() => setImageError(true)}
+          onError={() => {
+            // Hover paytidagi 2-rasm buzuq bo'lsa — asosiy rasmga qaytamiz, faqat asosiy rasm buzuq bo'lsa placeholder
+            if (activeImageIndex > 0) setActiveImageIndex(0);
+            else setImageError(true);
+          }}
           className="w-full h-full object-contain object-center group-hover:scale-105 transition-transform duration-300"
           loading="lazy"
         />
@@ -158,6 +163,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 : 'bg-white/95 hover:bg-white text-gray-400 hover:text-primary-600'
             }`}
             title={isCompared ? t('productCompareRemoveTooltip') : t('productCompareAddTooltip')}
+            aria-label={isCompared ? t('productCompareRemoveTooltip') : t('productCompareAddTooltip')}
+            aria-pressed={isCompared}
           >
             <Scale className="w-4 h-4" />
           </button>
@@ -167,7 +174,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             onClick={handleSendProductToTelegram}
             disabled={isSendingTg}
             className="p-1.5 sm:p-2 rounded-full bg-white/95 hover:bg-sky-50 text-sky-500 hover:text-sky-600 transition-all duration-150 hover:scale-110 active:scale-90 shadow-sm cursor-pointer"
-            title={`${t('telegramSendProduct')} (@elrizo_bot)`}
+            title={t('telegramSendProduct')}
+            aria-label={t('telegramSendProduct')}
           >
             <Send className={`w-4 h-4 -rotate-12 ${isSendingTg ? 'animate-spin' : ''}`} />
           </button>

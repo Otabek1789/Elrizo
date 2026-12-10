@@ -16,17 +16,25 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ ok: false }, { status: 400 });
   }
-  if (!accessToken) return Response.json({ ok: false }, { status: 400 });
+  if (!accessToken || accessToken.length > 8192) return Response.json({ ok: false }, { status: 400 });
 
-  const { data, error } = await getSupabaseAnon().auth.getUser(accessToken);
-  const email = data?.user?.email;
-  if (error || !email) {
+  let result: Awaited<ReturnType<ReturnType<typeof getSupabaseAnon>['auth']['getUser']>>;
+  try {
+    result = await getSupabaseAnon().auth.getUser(accessToken);
+  } catch (e) {
+    // Tarmoq xatosi: JSON'siz 500 o'rniga aniq javob
+    console.error('Supabase getUser xatosi:', e);
+    return Response.json({ ok: false, error: 'auth_unavailable' }, { status: 502 });
+  }
+  const user = result.data?.user;
+  const email = user?.email;
+  if (result.error || !user || !email) {
     return Response.json({ ok: false, error: 'invalid_token' }, { status: 401 });
   }
 
   // Admin huquqi faqat Google orqali tasdiqlangan admin emailiga beriladi.
   // (Email/parol bilan ro'yxatdan o'tib admin emailini "egallab olish"ning oldini olish uchun)
-  const meta = data.user.app_metadata || {};
+  const meta = user.app_metadata || {};
   const providers: string[] = Array.isArray(meta.providers)
     ? meta.providers
     : meta.provider
@@ -37,6 +45,6 @@ export async function POST(req: Request) {
     return Response.json({ ok: false, error: 'admin_requires_password' }, { status: 403 });
   }
   const role = isAdminEmail(email) && viaGoogle ? 'admin' : 'user';
-  const session = createSession({ sub: data.user.id, email, role });
+  const session = createSession({ sub: user.id, email, role });
   return jsonWithSession({ ok: true, role, email: session.email }, session);
 }

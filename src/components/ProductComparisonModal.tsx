@@ -132,6 +132,8 @@ export const ProductComparisonModal: React.FC = () => {
             <div className="flex items-center gap-2">
               {comparedProducts.length > 0 && (
                 <button
+                  type="button"
+                  aria-label={t('compareModalClear')}
                   onClick={clearComparison}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors flex items-center gap-1.5"
                 >
@@ -173,10 +175,11 @@ export const ProductComparisonModal: React.FC = () => {
                   </div>
 
                   {comparedProducts.map((p) => {
-                    const monthly = calculateMonthlyPaymentQuick(p.price, 12);
+                    const monthly = calculateMonthlyPaymentQuick(p.price, 12, p.hasZeroDown !== false);
                     return (
                       <div key={p.id} className="relative space-y-3 text-center bg-gray-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-gray-200/80 dark:border-slate-700/60">
                         <button
+                          type="button"
                           onClick={() => removeFromComparison(p.id)}
                           className="absolute top-2 right-2 p-1 text-gray-400 hover:text-rose-500 rounded-lg hover:bg-white dark:hover:bg-slate-700 transition-colors"
                           title={t('compareModalRemove')}
@@ -187,7 +190,7 @@ export const ProductComparisonModal: React.FC = () => {
 
                         <div className="w-24 h-24 mx-auto rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 p-2 flex items-center justify-center">
                           <img
-                            src={p.images[0]}
+                            src={p.images?.[0] || '/products/placeholder.svg'}
                             alt={p.title}
                             className="max-h-full object-contain"
                           />
@@ -210,11 +213,13 @@ export const ProductComparisonModal: React.FC = () => {
                         </div>
 
                         <button
+                          type="button"
+                          disabled={!p.inStock}
                           onClick={() => handleAddToCart(p)}
-                          className="w-full py-2 px-3 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-black shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                          className="w-full py-2 px-3 rounded-xl bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-black shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>{t('toCartBtn')}</span>
+                          <span>{p.inStock ? t('toCartBtn') : t('outOfStockBtn')}</span>
                         </button>
                       </div>
                     );

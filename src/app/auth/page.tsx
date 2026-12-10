@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { LoginPage } from '@/views/LoginPage';
 
 export const metadata: Metadata = {
-  title: "Kirish va Ro'yxatdan o'tish | ELRIZO",
+  title: "Kirish va Ro'yxatdan o'tish",
   description: "ELRIZO tizimiga Telegram, Google yoki hisobingiz orqali xavfsiz va tezkor kiring.",
 };
 

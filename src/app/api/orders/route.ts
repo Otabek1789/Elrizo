@@ -27,13 +27,16 @@ const num = (v: unknown) => {
 const money = (v: unknown) => Math.max(0, Math.round(num(v)));
 
 // Buyurtma egasi: sayt sessiyasi yoki Telegram Mini App imzosi
-function resolveCustomer(req: Request, body: any): { sub: string; email: string } | null {
+function resolveCustomer(
+  req: Request,
+  body: any
+): { sub: string; email: string; via: 'session' | 'telegram' } | null {
   const session = getSession(req);
-  if (session) return { sub: session.sub, email: session.email };
+  if (session) return { sub: session.sub, email: session.email, via: 'session' };
   const tgUser = verifyTelegramInitData(body?.tgInitData);
   if (tgUser) {
     const identifier = (tgUser.username || String(tgUser.id)).toLowerCase();
-    return { sub: `tg:${tgUser.id}`, email: `${identifier}@telegram.org` };
+    return { sub: `tg:${tgUser.id}`, email: `${identifier}@telegram.org`, via: 'telegram' };
   }
   return null;
 }
@@ -90,6 +93,9 @@ export async function POST(req: Request) {
   if (!body?.customerName || !body?.phone) {
     return Response.json({ ok: false, error: 'missing_fields' }, { status: 400 });
   }
+  if (typeof body.customerName !== 'string' || !body.customerName.trim()) {
+    return Response.json({ ok: false, error: 'missing_fields' }, { status: 400 });
+  }
 
   const isAdmin = getSession(req)?.role === 'admin';
 
@@ -101,8 +107,10 @@ export async function POST(req: Request) {
 
   // Nasiya: telefon raqami SMS kod bilan tasdiqlangan bo'lishi shart (Telegram Mini App bundan mustasno —
   // u yerda shaxs Telegram imzosi bilan tasdiqlangan, telefon esa "tasdiqlanmagan" deb belgilanadi)
+  // Muhim: istisno faqat mijoz haqiqatan initData imzosi orqali aniqlanganda. Aks holda sayt sessiyasi bor
+  // foydalanuvchi body'ga ixtiyoriy "tgInitData" qo'shib SMS tasdiqlashni chetlab o'tishi mumkin edi.
   let phoneVerified = false;
-  if (customer && body?.paymentMode === 'installment' && !body?.tgInitData) {
+  if (customer && body?.paymentMode === 'installment' && customer.via !== 'telegram') {
     const verified = readPhoneVerifiedToken(body?.phoneVerification, customer.sub, body?.phone);
     if (!verified) return Response.json({ ok: false, error: 'phone_not_verified' }, { status: 400 });
     phoneVerified = verified.real;
@@ -215,7 +223,12 @@ export async function POST(req: Request) {
   if (error) {
     await refundCashback().catch((e) => console.error('Keshbekni qaytarib bo\'lmadi:', e));
     const conflict = error.code === '23505';
-    return Response.json({ ok: false, error: conflict ? 'already_exists' : error.message }, { status: conflict ? 409 : 500 });
+    if (!conflict) console.error('Buyurtmani saqlashda xatolik:', error);
+    // Baza xatosi matni faqat administratorga ko'rsatiladi (mijozga ichki tafsilotlar chiqmasin)
+    return Response.json(
+      { ok: false, error: conflict ? 'already_exists' : isAdmin ? error.message : 'server_error' },
+      { status: conflict ? 409 : 500 }
+    );
   }
 
   // 3) Keshbek tarixi, mukofot, promokod hisobi va ombor qoldig'i (buyurtma allaqachon saqlangan —

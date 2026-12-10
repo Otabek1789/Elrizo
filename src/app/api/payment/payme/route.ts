@@ -6,6 +6,7 @@ import {
   findTransactionByContractNumber,
   findTransactionByProviderId,
   listTransactionsByPeriod,
+  markOrderRefunded,
   saveTransaction,
   sendTelegramPaymentNotification,
   PaymentTransaction,
@@ -32,6 +33,12 @@ function paymeError(id: any, code: number, message: string, data?: string) {
       data,
     },
   });
+}
+
+/** Buyurtma summasi (so'm) Payme yuborgan summaga (tiyin) aynan tengmi. Payme talabi: aniq moslik. */
+function amountMatches(orderAmountSom: number, amountTiyin: number): boolean {
+  const expected = Math.round(Number(orderAmountSom) * 100);
+  return expected > 0 && Number.isInteger(amountTiyin) && expected === amountTiyin;
 }
 
 function verifyPaymeAuth(req: Request): boolean {
@@ -85,7 +92,6 @@ export async function POST(req: Request) {
       case 'CheckPerformTransaction': {
         const orderId = String(params?.account?.order_id || params?.account?.contractNumber || '');
         const amountInTiyin = Number(params?.amount) || 0;
-        const amountInSom = Math.round(amountInTiyin / 100);
 
         if (!orderId) {
           return paymeError(id, -31050, 'Buyurtma kodi topilmadi', 'order_id');
@@ -94,20 +100,13 @@ export async function POST(req: Request) {
           return paymeError(id, -31001, "Summa noto'g'ri", 'amount');
         }
 
+        // Bazada yo'q buyurtma (shu jumladan ELR-PAY-...) uchun to'lov qabul qilinmaydi: summani tekshirib bo'lmaydi
         const order = await findOrderByContract(orderId);
         if (!order) {
-          // Allow mock/direct checkout format ELR-PAY-XXXXXX
-          if (orderId.startsWith('ELR-PAY-')) {
-            return Response.json({
-              jsonrpc: '2.0',
-              id,
-              result: { allow: true },
-            });
-          }
           return paymeError(id, -31050, 'Buyurtma topilmadi', 'order_id');
         }
 
-        if (order.amount && Math.abs(order.amount - amountInSom) > 10) {
+        if (!amountMatches(order.amount, amountInTiyin)) {
           return paymeError(id, -31001, 'Summa mos kelmadi', 'amount');
         }
 
@@ -182,15 +181,15 @@ export async function POST(req: Request) {
         }
 
         const order = await findOrderByContract(orderId);
-        if (!order && !orderId.startsWith('ELR-PAY-')) {
+        if (!order) {
           return paymeError(id, -31050, 'Buyurtma topilmadi', 'order_id');
         }
 
-        if (order?.amount && Math.abs(order.amount - amountInSom) > 10) {
+        if (!amountMatches(order.amount, amountInTiyin)) {
           return paymeError(id, -31001, 'Summa mos kelmadi', 'amount');
         }
 
-        if (order?.status === 'paid' || order?.status === 'cancelled') {
+        if (order.status === 'paid' || order.status === 'cancelled') {
           return paymeError(id, -31050, "Buyurtma to'lov uchun mavjud emas", 'order_id');
         }
 
@@ -251,6 +250,14 @@ export async function POST(req: Request) {
         }
 
         if (tx.state === 1) {
+          // Tranzaksiya yaratilgandan keyin admin buyurtmani bekor qilgan bo'lishi mumkin.
+          // ("paid" bu yerda rad etilmaydi: oldingi Perform buyurtmani "paid" qilib, tranzaksiyani
+          // saqlashda yiqilgan bo'lsa, Payme'ning qayta urinishi muvaffaqiyatli tugashi kerak.)
+          const order = await findOrderByContract(tx.contractNumber);
+          if (!order || order.status === 'cancelled') {
+            return paymeError(id, -31008, "Buyurtma to'lov uchun mavjud emas");
+          }
+
           tx.state = 2;
           tx.status = 'completed';
           tx.performedAt = now;
@@ -258,7 +265,6 @@ export async function POST(req: Request) {
           await saveTransaction(tx);
 
           // Telegram orqali adminga xabar yuborish
-          const order = await findOrderByContract(tx.contractNumber);
           await sendTelegramPaymentNotification({
             provider: 'Payme',
             contractNumber: tx.contractNumber,
@@ -295,8 +301,10 @@ export async function POST(req: Request) {
 
       // 4. CancelTransaction: Bekor qilish (state: -1 yoki -2)
       case 'CancelTransaction': {
-        const paymeTransId = params?.id;
-        const reason = params?.reason;
+        const paymeTransId = params?.id ? String(params.id) : '';
+        // Payme sababni raqam (1..10) sifatida yuboradi
+        const reasonNum = Number(params?.reason);
+        const reason = Number.isInteger(reasonNum) ? reasonNum : undefined;
         const tx = await findTransactionByProviderId(paymeTransId, 'payme');
 
         if (!tx) {
@@ -310,6 +318,8 @@ export async function POST(req: Request) {
           tx.reason = reason;
           await saveTransaction(tx);
         } else if (tx.state === 2) {
+          // Pul qaytarilmoqda: buyurtma endi "to'langan" emas (xato bo'lsa — tashlanadi, Payme qayta yuboradi)
+          await markOrderRefunded(tx.contractNumber);
           tx.state = -2;
           tx.status = 'cancelled';
           tx.cancelledAt = now;

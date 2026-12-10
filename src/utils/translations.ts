@@ -10,7 +10,7 @@ export const TRANSLATIONS = {
     catalog: "Katalog",
     searchPlaceholder: "Mahsulotlar va toifalardan qidirish (masalan: iPhone 16, Dyson, Artel)...",
     searchNotFound: "Mahsulot topilmadi",
-    searchFoundCount: "ta mahsulot topildi",
+    searchFoundCount: "Topilgan mahsulotlar:",
     enter: "Kirish",
     myProfile: "Mening profilim",
     adminPanel: "Admin Panel",
@@ -717,7 +717,7 @@ export const TRANSLATIONS = {
     catalog: "Каталог",
     searchPlaceholder: "Поиск товаров и категорий (например: iPhone 16, Dyson, Artel)...",
     searchNotFound: "Товары не найдены",
-    searchFoundCount: "товаров найдено",
+    searchFoundCount: "Найдено товаров:",
     enter: "Войти",
     myProfile: "Мой профиль",
     adminPanel: "Панель администратора",
@@ -1302,7 +1302,7 @@ export const TRANSLATIONS = {
     paymentModalAmount: "Сумма к оплате:",
     paymentModalOrderNumber: "Заказ №",
     paymentModalSelectProvider: "Выберите платежную систему:",
-    paymentModalPayVia: "Оплатить через",
+    paymentModalPayVia: "— перейти к оплате",
     paymentModalOpenedSuccess: "Страница оплаты открыта в новом окне",
 
     // Nakapitelniy Card Extra

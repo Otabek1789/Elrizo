@@ -26,6 +26,13 @@ import { useTranslation } from '../utils/translations';
 import { TELEGRAM_BOT_USERNAME } from '../utils/telegramBot';
 import { Logo } from '../components/Logo';
 import '../styles/auth103.css';
+
+// Telegram deep-link tokeni: taxmin qilib bo'lmaydigan bo'lishi kerak (Math.random emas)
+const newTelegramAuthToken = (): string => {
+  const bytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(bytes);
+  return 'auth_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+};
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -60,7 +67,7 @@ export const LoginPage: React.FC = () => {
   const [telegramChatId, setTelegramChatId] = useState<string | null>(null);
   const [telegramError, setTelegramError] = useState<string | null>(null);
   const [telegramSessionToken, setTelegramSessionToken] = useState<string>(() =>
-    'auth_' + Math.random().toString(36).substring(2, 10)
+    newTelegramAuthToken()
   );
   const [isVerifyingTgCode, setIsVerifyingTgCode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,7 +81,7 @@ export const LoginPage: React.FC = () => {
   }, []);
 
   const openTelegramModal = () => {
-    const token = 'auth_' + Math.random().toString(36).substring(2, 10);
+    const token = newTelegramAuthToken();
     setTelegramSessionToken(token);
     setTelegramStep('start');
     setTelegramCode('');
@@ -198,13 +205,15 @@ export const LoginPage: React.FC = () => {
               id: authUser.id || (isAdmin ? 'admin-otabek' : `usr-${Date.now()}`),
               fullName: isAdmin ? "Otabek Jo'rayev (Bosh Administrator)" : fullName,
               email: email,
-              phone: authUser.phone || meta.phone || '+998 90 123 45 67',
+              // Soxta raqam qo'yilmaydi (checkout'da SMS kod begona raqamga ketardi); profil serverdan to'ldiriladi
+              phone: authUser.phone || meta.phone || '',
               isVerified: true,
               scoringLimit: 0,
               usedLimit: 0,
               isAdmin,
               role: isAdmin ? 'admin' : 'user',
-              cashbackBalance: useStore.getState().user?.cashbackBalance ?? 0,
+              // Keshbek balansi serverdan keladi (syncAccountFromServer) — oldingi foydalanuvchinikini olmaymiz
+              cashbackBalance: 0,
             };
 
             useStore.setState({ user: userObj, isAuthOpen: false });
@@ -274,7 +283,7 @@ export const LoginPage: React.FC = () => {
         id: 'admin-otabek',
         fullName: "Otabek Jo'rayev (Bosh Administrator)",
         email: ADMIN_EMAIL,
-        phone: '+998 90 777 00 00',
+        phone: '',
         isVerified: true,
         scoringLimit: 0,
         usedLimit: 0,
@@ -300,11 +309,10 @@ export const LoginPage: React.FC = () => {
     // ODDIY FOYDALANUVCHI: parol Supabase Auth orqali haqiqatan tekshiriladi
     const result = await useStore.getState().loginWithEmail(cleanEmail, signInPassword);
     if (!result.success) {
-      // Supabase/server xabarlari faqat o'zbekcha keladi — rus tilida umumiy xabar ko'rsatamiz
+      // Xato matni store tanlangan tilda (uz/ru) qaytaradi
       setErrorMessage(
-        language === 'ru'
-          ? 'Неверный email или пароль, либо email ещё не подтверждён'
-          : (result.error || "Email yoki parol noto'g'ri")
+        result.error ||
+          (language === 'ru' ? 'Неверный email или пароль' : "Email yoki parol noto'g'ri")
       );
       return;
     }
@@ -341,6 +349,16 @@ export const LoginPage: React.FC = () => {
       return;
     }
     const normalizedPhone = `+998 ${phoneDigits.slice(3, 5)} ${phoneDigits.slice(5, 8)} ${phoneDigits.slice(8, 10)} ${phoneDigits.slice(10, 12)}`;
+
+    // Supabase kamida 6 belgili parol talab qiladi — aks holda tushunarsiz xato qaytardi
+    if (cleanEmail !== ADMIN_EMAIL.toLowerCase() && signUpPassword.length < 6) {
+      setErrorMessage(
+        language === 'ru'
+          ? 'Пароль должен содержать не менее 6 символов'
+          : "Parol kamida 6 ta belgidan iborat bo'lishi kerak"
+      );
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -390,13 +408,15 @@ export const LoginPage: React.FC = () => {
     const result = await useStore.getState().loginWithEmail(cleanEmail, signUpPassword);
     if (!result.success) {
       setErrorMessage(
-        language === 'ru'
-          ? 'Ошибка регистрации. Проверьте пароль или подтвердите email по ссылке из письма.'
-          : (result.error || "Ro'yxatdan o'tishda xatolik")
+        result.error ||
+          (language === 'ru'
+            ? 'Ошибка регистрации. Проверьте пароль или подтвердите email по ссылке из письма.'
+            : "Ro'yxatdan o'tishda xatolik")
       );
       return;
     }
-    useStore.getState().updateUserProfile({ fullName: signUpName.trim(), phone: normalizedPhone });
+    // "Xush kelibsiz" toast'i allaqachon chiqdi — ikkinchi "profil saqlandi" toast'i kerak emas
+    useStore.getState().updateUserProfile({ fullName: signUpName.trim(), phone: normalizedPhone }, { silent: true });
     navigate('/');
     } catch (err) {
       console.error('Sign up error:', err);
@@ -495,7 +515,7 @@ export const LoginPage: React.FC = () => {
         setTelegramStep('code');
         addToast(
           language === 'ru'
-            ? `4-значный код подтверждения отправлен в Telegram бот @${cleanTg}`
+            ? `4-значный код подтверждения отправлен на аккаунт @${cleanTg} через бот @${TELEGRAM_BOT_USERNAME}`
             : `@${cleanTg} hisobingizga @${TELEGRAM_BOT_USERNAME} orqali 4 xonali tasdiqlash kodi yuborildi!`,
           'info'
         );
@@ -586,7 +606,7 @@ export const LoginPage: React.FC = () => {
         id: isYahyo ? 'admin-yahyo' : 'admin-otabek',
         fullName: isYahyo ? "Yahyo (@yahyo0526 - Administrator)" : "Otabek Jo'rayev (Bosh Administrator)",
         email: ADMIN_EMAIL,
-        phone: isYahyo ? '+998 94 333 55 22' : '+998 90 777 00 00',
+        phone: '',
         isVerified: true,
         scoringLimit: 0,
         usedLimit: 0,
@@ -611,7 +631,8 @@ export const LoginPage: React.FC = () => {
       id: `tg-${userIdentifier}-${Date.now()}`,
       fullName: cleanTg ? `@${cleanTg}` : (telegramUsername || (language === 'ru' ? 'Пользователь Telegram' : 'Telegram Foydalanuvchisi')),
       email: verifyData.email || `${userIdentifier}@telegram.org`,
-      phone: '+998 90 123 45 67',
+      // Soxta raqam qo'yilmaydi — telefon profil/checkout'da foydalanuvchining o'zi tomonidan kiritiladi
+      phone: '',
       isVerified: true,
       scoringLimit: 0,
       usedLimit: 0,
