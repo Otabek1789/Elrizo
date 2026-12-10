@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import Script from 'next/script';
+import { Analytics } from '@vercel/analytics/next';
 import { ClientLayout } from '@/components/ClientLayout';
 import '@/index.css';
 
@@ -91,6 +92,7 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <ClientLayout>{children}</ClientLayout>
         </Suspense>
+        <Analytics />
       </body>
     </html>
   );
