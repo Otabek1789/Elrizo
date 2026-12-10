@@ -89,6 +89,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ onBannerAction }) =>
   }, []);
 
   const banner = PROMO_BANNERS[bannerIndex];
+  if (!banner) return null;
   const localizedBanner = getBannerContent(banner.id, language) || banner;
 
   const handleBannerAction = (targetCat?: string) => {

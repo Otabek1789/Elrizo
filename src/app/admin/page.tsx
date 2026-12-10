@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { AdminPanel } from '@/views/AdminPanel';
 
 export const metadata: Metadata = {
-  title: "Boshqaruv paneli — Admin | ELRIZO",
+  title: "Boshqaruv paneli — Admin",
   robots: {
     index: false,
     follow: false,

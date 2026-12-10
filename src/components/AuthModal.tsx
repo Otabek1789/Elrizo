@@ -131,7 +131,7 @@ export const AuthModal: React.FC = () => {
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center font-black text-xl overflow-hidden border ${
                   user.isAdmin ? 'bg-amber-100 text-amber-800 border-amber-300 dark:border-amber-500/50' : 'bg-purple-100 dark:bg-purple-950/60 text-uzum-primary dark:text-purple-300 border-purple-200 dark:border-purple-800/60'
                 }`}>
-                  {user.isAdmin ? <Crown className="w-7 h-7 text-amber-600" /> : user.fullName.charAt(0).toUpperCase()}
+                  {user.isAdmin ? <Crown className="w-7 h-7 text-amber-600" /> : ((user.fullName || user.email || 'E').replace(/^@/, '').charAt(0).toUpperCase() || 'E')}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -190,13 +190,13 @@ export const AuthModal: React.FC = () => {
                 <div>
                   <div className="text-[11px] text-purple-200">{t('authAvailableLimit')}</div>
                   <div className="text-2xl font-black text-amber-300">
-                    {formatPrice(user.scoringLimit - user.usedLimit, true, language)}
+                    {formatPrice(Math.max(0, (user.scoringLimit || 0) - (user.usedLimit || 0)), true, language)}
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-white/10 flex justify-between text-xs text-purple-200">
-                  <span>{t('authTotalLimit')} {formatPrice(user.scoringLimit, true, language)}</span>
-                  <span>{t('authUsedLimit')} {formatPrice(user.usedLimit, true, language)}</span>
+                  <span>{t('authTotalLimit')} {formatPrice(user.scoringLimit || 0, true, language)}</span>
+                  <span>{t('authUsedLimit')} {formatPrice(user.usedLimit || 0, true, language)}</span>
                 </div>
               </div>
 
@@ -204,9 +204,7 @@ export const AuthModal: React.FC = () => {
               {orders.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-300">
-                    <span>{t('authMyApplications')} ({orders.length}):</span>
-                    <span className="text-[11px] text-gray-400 dark:text-gray-500 font-normal">LocalStorage & Cloud</span>
-                  </div>
+                    <span>{t('authMyApplications')} ({orders.length}):</span>                  </div>
                   <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1 text-xs">
                     {orders.map((ord) => (
                       <div key={ord.id} className="p-2.5 rounded-xl bg-gray-50 dark:bg-slate-900/80 border border-gray-200 dark:border-slate-700 flex justify-between items-center">

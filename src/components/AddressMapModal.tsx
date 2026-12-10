@@ -41,6 +41,43 @@ const UZBEKISTAN_CITIES_COORDS: Record<string, { lat: number; lng: number; name:
   'Sirdaryo': { lat: 40.4983, lng: 68.7842, name: 'Guliston shahri' },
 };
 
+// Nominatim ruscha/inglizcha nom qaytarganda ham viloyatni aniqlash uchun (kichik harfda, o'zak bo'yicha)
+const CITY_ALIASES: Record<string, string[]> = {
+  'Toshkent': ['toshkent', 'tashkent', 'ташкент'],
+  'Samarqand': ['samarqand', 'samarkand', 'самарканд'],
+  'Namangan': ['namangan', 'наманган'],
+  "Farg'ona": ["farg'ona", 'farg‘ona', 'fargʻona', 'fergana', 'ферган'],
+  'Andijon': ['andijon', 'andijan', 'андижан'],
+  'Buxoro': ['buxoro', 'bukhara', 'бухар'],
+  'Qashqadaryo': ['qashqadaryo', 'qarshi', 'kashkadarya', 'karshi', 'кашкадар', 'карши'],
+  'Xorazm': ['xorazm', 'urganch', 'khorezm', 'urgench', 'хорезм', 'ургенч'],
+  "Qoraqalpog'iston": ["qoraqalpog'iston", 'qoraqalpog‘iston', 'qoraqalpogʻiston', 'nukus', 'karakalpak', 'каракалпак', 'нукус'],
+  'Surxondaryo': ['surxondaryo', 'termiz', 'surkhandarya', 'termez', 'сурхандар', 'термез'],
+  'Navoiy': ['navoiy', 'navoi', 'навои'],
+  'Jizzax': ['jizzax', 'jizzakh', 'джизак'],
+  'Sirdaryo': ['sirdaryo', 'guliston', 'syrdarya', 'gulistan', 'сырдар', 'гулистан'],
+};
+
+// Tezkor shahar chiplari uchun ruscha nomlar
+const CITY_NAMES_RU: Record<string, string> = {
+  'Toshkent': 'Ташкент',
+  'Samarqand': 'Самарканд',
+  'Namangan': 'Наманган',
+  "Farg'ona": 'Фергана',
+  'Andijon': 'Андижан',
+  'Buxoro': 'Бухара',
+  'Qashqadaryo': 'Кашкадарья',
+};
+
+const detectCityKey = (...texts: string[]): string | null => {
+  const haystack = texts.filter(Boolean).join(' | ').toLowerCase();
+  if (!haystack) return null;
+  for (const [key, aliases] of Object.entries(CITY_ALIASES)) {
+    if (aliases.some((a) => haystack.includes(a))) return key;
+  }
+  return null;
+};
+
 export const AddressMapModal: React.FC<AddressMapModalProps> = ({
   isOpen,
   onClose,
@@ -74,6 +111,17 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
   languageRef.current = language;
   // Eskirgan (kechikib kelgan) geocoding javoblari yangi natijani bosib ketmasligi uchun
   const geocodeRequestIdRef = useRef(0);
+
+  // Har ochilishda oldingi seansdagi holat (shahar, xonadon, qidiruv) qolib ketmasligi uchun tiklash
+  useEffect(() => {
+    if (!isOpen) return;
+    setDetectedCity(defaultCity || 'Toshkent');
+    setDetectedAddress(initialAddress || '');
+    setApartmentDetails('');
+    setSearchQuery('');
+    // faqat ochilish paytida
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   // Modal ochiq bo'lganda Escape bilan yopish va fon scrollini bloklash
   useEffect(() => {
@@ -178,13 +226,9 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
         
         setDetectedAddress(formatted);
 
-        // Viloyatni aniqlash
-        for (const [key] of Object.entries(UZBEKISTAN_CITIES_COORDS)) {
-          if (cityOrRegion.toLowerCase().includes(key.toLowerCase()) || (district && district.toLowerCase().includes(key.toLowerCase()))) {
-            setDetectedCity(key);
-            break;
-          }
-        }
+        // Viloyatni aniqlash (o'zbekcha, ruscha va inglizcha nomlar bo'yicha)
+        const cityKey = detectCityKey(cityOrRegion, addr.state || '', district);
+        if (cityKey) setDetectedCity(cityKey);
       } else if (data?.display_name) {
         const simple = data.display_name.split(',').slice(0, 3).join(',');
         setDetectedAddress(simple);
@@ -382,7 +426,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-label={language === 'ru' ? 'Выбор адреса доставки на карте' : "Yetkazib berish manzilini xaritadan tanlash"} onClick={onClose}>
       <div 
         className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -432,6 +476,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
+                  aria-label={language === 'ru' ? 'Очистить' : 'Tozalash'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-slate-200 text-xs"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -464,7 +509,7 @@ export const AddressMapModal: React.FC<AddressMapModalProps> = ({
                     : 'bg-gray-100 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
                 }`}
               >
-                {cityName}
+                {language === 'ru' ? CITY_NAMES_RU[cityName] || cityName : cityName}
               </button>
             ))}
           </div>

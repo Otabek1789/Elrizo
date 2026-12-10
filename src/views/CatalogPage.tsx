@@ -104,6 +104,7 @@ export const CatalogPage: React.FC = () => {
     isCloudSyncing
   } = useStore();
   const { t, language } = useTranslation();
+  const removeFilterLabel = language === 'ru' ? 'Убрать фильтр' : "Filtrni olib tashlash";
 
   // URL query parametrlarini sinxronlash (React Router bilan)
   useEffect(() => {
@@ -114,6 +115,11 @@ export const CatalogPage: React.FC = () => {
     const q = searchParams.get('search') ?? searchParams.get('q');
     if (q !== null && q !== searchQuery) {
       setSearchQuery(q);
+    }
+    // Bosh sahifadagi "0-0-12" bo'limidan kelinganda (?zeroDown=1) filtrni avtomatik yoqish
+    if (searchParams.get('zeroDown') === '1') {
+      setOnlyZeroDown(true);
+      setCurrentPage(1);
     }
   }, [searchParams]);
 
@@ -136,6 +142,8 @@ export const CatalogPage: React.FC = () => {
     }
     // URL dagi eski qidiruv so'zi joriy qidiruvni qayta yozib yubormasligi uchun sinxronlash
     params.delete('q');
+    // zeroDown faqat kirishda bir marta qo'llanadi; aks holda foydalanuvchi o'chirgan filtr qayta yoqilib qolardi
+    params.delete('zeroDown');
     if (searchQuery.trim()) {
       params.set('search', searchQuery.trim());
     } else {
@@ -266,6 +274,8 @@ export const CatalogPage: React.FC = () => {
     }
 
     // Saralash (Sorting)
+    // "Yangi tovarlar": yangi qo'shilgan mahsulotlar ro'yxat boshiga qo'shiladi (addProduct), shuning uchun asl tartib = yangilik tartibi
+    const originalOrder = new Map(products.map((p, idx) => [p.id, idx] as const));
     result.sort((a, b) => {
       switch (sortBy) {
         case 'price_asc':
@@ -277,7 +287,7 @@ export const CatalogPage: React.FC = () => {
         case 'discount':
           return (b.discountPercentage || 0) - (a.discountPercentage || 0);
         case 'newest':
-          return (b.discountPercentage || 0) - (a.discountPercentage || 0) || b.price - a.price;
+          return (originalOrder.get(a.id) ?? 0) - (originalOrder.get(b.id) ?? 0);
         case 'popular':
         default:
           return (b.reviewsCount || 0) - (a.reviewsCount || 0);
@@ -423,7 +433,7 @@ export const CatalogPage: React.FC = () => {
               {hasActiveFilters && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-uzum-primary dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-2 py-0.5 rounded-full border border-purple-200/50 dark:border-purple-800/50">
                   <SlidersHorizontal className="w-3 h-3" />
-                  {language === 'ru' ? `${activeFilterCount} актив. фильтр` : `${activeFilterCount} ta faol filtr`}
+                  {language === 'ru' ? `Активных фильтров: ${activeFilterCount}` : `${activeFilterCount} ta faol filtr`}
                 </span>
               )}
             </p>
@@ -624,6 +634,8 @@ export const CatalogPage: React.FC = () => {
                     : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
                 }`}
                 title={t('gridViewTitle')}
+                aria-label={t('gridViewTitle')}
+                aria-pressed={viewMode === 'grid'}
               >
                 <Grid3X3 className="w-4 h-4" />
               </button>
@@ -636,6 +648,8 @@ export const CatalogPage: React.FC = () => {
                     : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
                 }`}
                 title={t('listViewTitle')}
+                aria-label={t('listViewTitle')}
+                aria-pressed={viewMode === 'list'}
               >
                 <ListFilter className="w-4 h-4" />
               </button>
@@ -744,7 +758,7 @@ export const CatalogPage: React.FC = () => {
           {selectedCategorySlug && (
             <span className="inline-flex items-center gap-1.5 bg-purple-100 dark:bg-purple-950/60 text-uzum-primary dark:text-purple-300 font-bold px-3 py-1 rounded-xl border border-purple-200/50 dark:border-purple-800/50">
               {t('categoryLabel')} {currentCategory ? getCategoryTitle(currentCategory.slug, language) : selectedCategorySlug}
-              <button onClick={() => handleSelectCategory(null)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => handleSelectCategory(null)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -753,7 +767,7 @@ export const CatalogPage: React.FC = () => {
           {onlyZeroDown && (
             <span className="inline-flex items-center gap-1.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold px-3 py-1 rounded-xl border border-emerald-200/50 dark:border-emerald-800/50">
               0-0-12 {t('installment')}
-              <button onClick={() => setOnlyZeroDown(false)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setOnlyZeroDown(false)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -762,7 +776,7 @@ export const CatalogPage: React.FC = () => {
           {selectedMonths && (
             <span className="inline-flex items-center gap-1.5 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-bold px-3 py-1 rounded-xl border border-indigo-200/50 dark:border-indigo-800/50">
               {selectedMonths} {t('monthsUnit')}
-              <button onClick={() => setSelectedMonths(null)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setSelectedMonths(null)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -771,7 +785,7 @@ export const CatalogPage: React.FC = () => {
           {(priceRange[0] > 0 || priceRange[1] < 25000000) && (
             <span className="inline-flex items-center gap-1.5 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-bold px-3 py-1 rounded-xl border border-amber-200/50 dark:border-amber-800/50">
               {t('priceBadgeLabel')} {formatPrice(priceRange[0], true, language)} — {formatPrice(priceRange[1], true, language)}
-              <button onClick={() => setPriceRange([0, 25000000])} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setPriceRange([0, 25000000])} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -780,7 +794,7 @@ export const CatalogPage: React.FC = () => {
           {selectedBrands.map((b) => (
             <span key={b} className="inline-flex items-center gap-1.5 bg-gray-100 dark:bg-slate-700/70 text-gray-800 dark:text-slate-200 font-bold px-3 py-1 rounded-xl border border-gray-200 dark:border-slate-600">
               {t('brandLabel')} {b}
-              <button onClick={() => toggleBrand(b)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => toggleBrand(b)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -789,7 +803,7 @@ export const CatalogPage: React.FC = () => {
           {minRating && (
             <span className="inline-flex items-center gap-1.5 bg-yellow-100 dark:bg-yellow-950/60 text-yellow-900 dark:text-yellow-300 font-bold px-3 py-1 rounded-xl border border-yellow-200/50 dark:border-yellow-800/50">
               <span className="flex items-center gap-1">{minRating}+ <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" /></span>
-              <button onClick={() => setMinRating(null)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setMinRating(null)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -798,7 +812,7 @@ export const CatalogPage: React.FC = () => {
           {freeDeliveryOnly && (
             <span className="inline-flex items-center gap-1.5 bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300 font-bold px-3 py-1 rounded-xl border border-blue-200/50 dark:border-blue-800/50">
               {t('fastDelivery1Day')}
-              <button onClick={() => setFreeDeliveryOnly(false)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setFreeDeliveryOnly(false)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -807,7 +821,7 @@ export const CatalogPage: React.FC = () => {
           {discountOnly && (
             <span className="inline-flex items-center gap-1.5 bg-rose-100 dark:bg-rose-950/60 text-rose-900 dark:text-rose-300 font-bold px-3 py-1 rounded-xl border border-rose-200/50 dark:border-rose-800/50">
               {t('discountOnlyFilter')}
-              <button onClick={() => setDiscountOnly(false)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setDiscountOnly(false)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -816,7 +830,7 @@ export const CatalogPage: React.FC = () => {
           {inStockOnly && (
             <span className="inline-flex items-center gap-1.5 bg-purple-100 dark:bg-purple-950/60 text-purple-900 dark:text-purple-300 font-bold px-3 py-1 rounded-xl border border-purple-200/50 dark:border-purple-800/50">
               {t('inStockOnlyFilter')}
-              <button onClick={() => setInStockOnly(false)} className="hover:text-black dark:hover:text-white cursor-pointer">
+              <button onClick={() => setInStockOnly(false)} type="button" aria-label={removeFilterLabel} className="hover:text-black dark:hover:text-white cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -1294,7 +1308,7 @@ export const CatalogPage: React.FC = () => {
               {paginatedProducts.map((p) => {
                 const fav = isFavorite(p.id);
                 const compared = comparisonList.includes(p.id);
-                const monthlyPayment = calculateMonthlyPaymentQuick(p.price, 12);
+                const monthlyPayment = calculateMonthlyPaymentQuick(p.price, 12, p.hasZeroDown !== false);
 
                 return (
                   <div 
@@ -1304,8 +1318,13 @@ export const CatalogPage: React.FC = () => {
                     {/* Mahsulot Rasmi va Chegirma Yorlig'i */}
                     <div className="relative w-full md:w-44 h-44 shrink-0 bg-gray-50 dark:bg-slate-900 rounded-2xl p-2 flex items-center justify-center border border-gray-100 dark:border-slate-700/60 overflow-hidden">
                       <img 
-                        src={p.images[0]} 
+                        src={p.images?.[0] || '/products/placeholder.svg'} 
                         alt={p.title} 
+                        loading="lazy"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (!img.src.endsWith('/products/placeholder.svg')) img.src = '/products/placeholder.svg';
+                        }}
                         className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300" 
                       />
                       {(p.discountPercentage || 0) > 0 && (
@@ -1352,7 +1371,7 @@ export const CatalogPage: React.FC = () => {
                           ({p.reviewsCount} {t('reviewsCount')})
                         </span>
                         <span className="text-gray-300 dark:text-slate-600">•</span>
-                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-xs">
+                        <span className={`font-semibold text-xs ${p.inStock ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                           {p.inStock ? t('compareModalInStock') : t('compareModalOutOfStock')}
                         </span>
                       </div>
@@ -1389,13 +1408,14 @@ export const CatalogPage: React.FC = () => {
                       <div className="flex items-center gap-2 w-full">
                         <button
                           type="button"
+                          disabled={!p.inStock}
                           onClick={() => {
                             addToCart(p, 12, 'installment');
                           }}
-                          className="flex-1 py-2.5 px-3 bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold rounded-2xl shadow-md shadow-purple-500/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                          className="flex-1 py-2.5 px-3 bg-uzum-primary hover:bg-uzum-hover text-white text-xs font-bold rounded-2xl shadow-md shadow-purple-500/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-uzum-primary"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>{t('addToCart')}</span>
+                          <span>{p.inStock ? t('addToCart') : t('outOfStockBtn')}</span>
                         </button>
 
                         <button
@@ -1403,6 +1423,7 @@ export const CatalogPage: React.FC = () => {
                           onClick={() => openCalculator(p)}
                           className="p-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-600 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/40 transition-colors cursor-pointer"
                           title={t('calculatorTitle')}
+                          aria-label={t('calculatorTitle')}
                         >
                           <Calculator className="w-4 h-4" />
                         </button>
@@ -1416,6 +1437,8 @@ export const CatalogPage: React.FC = () => {
                               : 'bg-gray-50 hover:bg-gray-100 dark:bg-slate-700/60 text-gray-500 dark:text-slate-300 border-gray-200 dark:border-slate-700'
                           }`}
                           title={t('addToFavoritesTitle')}
+                          aria-label={t('addToFavoritesTitle')}
+                          aria-pressed={fav}
                         >
                           <Heart className={`w-4 h-4 ${fav ? 'fill-rose-500' : ''}`} />
                         </button>
@@ -1490,7 +1513,9 @@ export const CatalogPage: React.FC = () => {
                   )}
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsMobileFilterOpen(false)}
+                  aria-label={language === 'ru' ? 'Закрыть' : 'Yopish'}
                   className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-slate-700 text-gray-400 hover:text-gray-700 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-5 h-5" />

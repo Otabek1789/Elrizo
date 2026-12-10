@@ -108,8 +108,9 @@ export const savePaymentMerchantConfig = (config: Partial<PaymentMerchantConfig>
  */
 export const createPaymeInvoiceUrl = (params: PaymentInvoiceParams): string => {
   const config = getPaymentMerchantConfig();
-  // Agar merchant ID kiritilgan bo'lsa o'sha ishlatiladi, aks holda demo
-  const merchantId = config.paymeMerchantId || '64a938c1a938c10001';
+  // Zaxira (demo) ID ishlatilmaydi: aks holda pul begona merchantga o'tib ketishi mumkin.
+  const merchantId = config.paymeMerchantId;
+  if (!merchantId) console.error('[payme] NEXT_PUBLIC_PAYME_MERCHANT_ID sozlanmagan');
 
   // Payme expects amount in Tiyin (1 UZS = 100 Tiyin)
   const amountInTiyin = Math.round(params.amount * 100);
@@ -132,8 +133,10 @@ export const createPaymeInvoiceUrl = (params: PaymentInvoiceParams): string => {
  */
 export const createClickInvoiceUrl = (params: PaymentInvoiceParams): string => {
   const config = getPaymentMerchantConfig();
-  const serviceId = config.clickServiceId || '31289';
-  const merchantId = config.clickMerchantId || '24560';
+  // Zaxira (demo) ID ishlatilmaydi: aks holda pul begona merchantga o'tib ketishi mumkin.
+  const serviceId = config.clickServiceId;
+  const merchantId = config.clickMerchantId;
+  if (!serviceId || !merchantId) console.error('[click] NEXT_PUBLIC_CLICK_SERVICE_ID / NEXT_PUBLIC_CLICK_MERCHANT_ID sozlanmagan');
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://elrizonasiya.vercel.app';
   const returnUrl = encodeURIComponent(params.returnUrl || `${origin}/checkout?payment=success&orderId=${params.contractNumber}`);

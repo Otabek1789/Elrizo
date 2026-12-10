@@ -157,7 +157,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             <Link
-              to="/catalog"
+              to="/catalog?zeroDown=1"
               className="px-4 py-2 rounded-xl bg-uzum-primary text-white font-bold text-xs hover:bg-uzum-hover transition-colors shadow-sm w-fit flex items-center gap-1.5"
             >
               <span>{t('viewInCatalog')}</span>

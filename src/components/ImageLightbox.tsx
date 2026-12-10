@@ -123,6 +123,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           <img
             src={activeImg}
             alt={alt}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.src.endsWith('/products/placeholder.svg')) img.src = '/products/placeholder.svg';
+            }}
             className="max-h-[65vh] w-auto object-contain select-none"
           />
         </div>
@@ -152,6 +156,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             <button
               key={idx}
               type="button"
+              aria-label={`${alt} — ${idx + 1}`}
               onClick={() => {
                 setCurrentIndex(idx);
                 setZoomed(false);

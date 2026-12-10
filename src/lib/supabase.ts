@@ -61,13 +61,37 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 /**
  * Supabase orqali Email va Parol bilan kirish (yoki ro'yxatdan o'tkazish)
  */
-export async function authenticateWithSupabase(email: string, password: string): Promise<{
+export async function authenticateWithSupabase(email: string, password: string, lang: 'uz' | 'ru' = 'uz'): Promise<{
   success: boolean;
   user?: any;
   isAdmin: boolean;
   error?: string;
 }> {
   const cleanEmail = email.trim().toLowerCase();
+  const ru = lang === 'ru';
+  const MSG = {
+    adminWrong: ru ? 'Неверный пароль администратора' : "Administrator paroli noto'g'ri",
+    serverSession: ru ? 'Не удалось открыть сессию на сервере. Попробуйте снова.' : "Server sessiyasini ochib bo'lmadi. Qayta urinib ko'ring.",
+    notConfirmed: ru
+      ? 'Неверный пароль или email ещё не подтверждён. Перейдите по ссылке из письма.'
+      : "Parol noto'g'ri yoki email hali tasdiqlanmagan. Pochtangizdagi tasdiqlash havolasini bosing.",
+    wrongCreds: ru ? 'Неверный email или пароль' : "Email yoki parol noto'g'ri",
+    weakPassword: ru ? 'Пароль должен содержать не менее 6 символов' : "Parol kamida 6 ta belgidan iborat bo'lishi kerak",
+    invalidEmail: ru ? 'Некорректный email' : "Email manzili noto'g'ri",
+    rateLimit: ru ? 'Слишком много попыток. Попробуйте позже.' : "Juda ko'p urinish. Birozdan so'ng qayta urinib ko'ring.",
+    generic: ru ? 'Ошибка при входе в систему' : 'Tizimga kirishda xatolik yuz berdi',
+  };
+  // Supabase xabarlari inglizcha keladi — foydalanuvchiga tanlangan tilda ko'rsatamiz
+  const localize = (raw?: string): string => {
+    const m = (raw || '').toLowerCase();
+    if (!m) return MSG.wrongCreds;
+    if (m.includes('invalid login credentials')) return MSG.wrongCreds;
+    if (m.includes('email not confirmed')) return MSG.notConfirmed;
+    if (m.includes('password') && (m.includes('at least') || m.includes('characters') || m.includes('weak'))) return MSG.weakPassword;
+    if (m.includes('invalid') && m.includes('email')) return MSG.invalidEmail;
+    if (m.includes('rate limit') || m.includes('too many')) return MSG.rateLimit;
+    return MSG.generic;
+  };
 
   // Administrator: faqat server tekshiradigan ADMIN_PASSWORD orqali (Supabase'da admin emailini
   // ro'yxatdan o'tkazib admin bo'lib olishning oldini olish uchun)
@@ -83,7 +107,7 @@ export async function authenticateWithSupabase(email: string, password: string):
         isAdmin: true,
       };
     }
-    return { success: false, isAdmin: false, error: "Administrator paroli noto'g'ri" };
+    return { success: false, isAdmin: false, error: MSG.adminWrong };
   }
 
   try {
@@ -96,7 +120,7 @@ export async function authenticateWithSupabase(email: string, password: string):
     if (!signInError && signInData?.session) {
       const server = await establishServerSession(signInData.session.access_token);
       if (!server.ok) {
-        return { success: false, isAdmin: false, error: 'Server sessiyasini ochib bo\'lmadi. Qayta urinib ko\'ring.' };
+        return { success: false, isAdmin: false, error: MSG.serverSession };
       }
       return { success: true, user: signInData.user, isAdmin: false };
     }
@@ -121,31 +145,34 @@ export async function authenticateWithSupabase(email: string, password: string):
         if (server.ok) {
           return { success: true, user: signUpData.user, isAdmin: false };
         }
+        // Ro'yxatdan o'tildi, lekin server sessiyasi ochilmadi — "parol noto'g'ri" deb chalg'itmaymiz
+        return { success: false, isAdmin: false, error: MSG.serverSession };
       }
 
       if (!signUpError && signUpData?.user && !signUpData.session) {
         return {
           success: false,
           isAdmin: false,
-          error: "Parol noto'g'ri yoki email hali tasdiqlanmagan. Pochtangizdagi tasdiqlash havolasini bosing.",
+          error: MSG.notConfirmed,
         };
       }
 
       if (signUpError) {
-        return { success: false, isAdmin: false, error: signUpError.message };
+        return { success: false, isAdmin: false, error: localize(signUpError.message) };
       }
     }
 
     return {
       success: false,
       isAdmin: false,
-      error: signInError?.message || "Email yoki parol noto'g'ri",
+      error: localize(signInError?.message),
     };
   } catch (err: any) {
+    console.warn('authenticateWithSupabase error:', err?.message);
     return {
       success: false,
       isAdmin: false,
-      error: err.message || "Tizimga kirishda xatolik yuz berdi",
+      error: MSG.generic,
     };
   }
 }
@@ -534,7 +561,7 @@ export async function fetchUserProfileFromSupabase(email: string): Promise<User 
   try {
     const res = await api<any>('/api/profile', 'GET');
     const data = res.ok ? res.data : null;
-    if (!data || (email && data.email !== email.trim().toLowerCase())) return null;
+    if (!data || (email && String(data.email || '').trim().toLowerCase() !== email.trim().toLowerCase())) return null;
 
     return {
       id: data.id,
@@ -662,51 +689,8 @@ export async function deleteReviewFromSupabase(reviewId: string): Promise<boolea
 // 5. CASHBACK TRANSACTIONS / JAMG'ARMA KARTA (cashback_transactions)
 // ==============================================================================
 
-export async function fetchCashbackTransactionsFromSupabase(userEmail?: string): Promise<CashbackTransaction[] | null> {
-  try {
-    let query = supabase.from('cashback_transactions').select('*').order('created_at', { ascending: false });
-    if (userEmail) {
-      query = query.eq('user_email', userEmail.toLowerCase().trim());
-    }
-    const { data, error } = await query;
-    if (error || !data) return null;
-
-    return data.map((d: any) => ({
-      id: d.id,
-      orderId: d.order_id,
-      type: d.type as 'earned' | 'spent',
-      amount: Number(d.amount) || 0,
-      date: d.created_at,
-      description: d.description,
-    }));
-  } catch {
-    return null;
-  }
-}
-
-export async function saveCashbackTransactionToSupabase(tx: CashbackTransaction, userEmail?: string): Promise<{ success: boolean; error?: string }> {
-  try {
-    const { error } = await supabase
-      .from('cashback_transactions')
-      .upsert({
-        id: tx.id,
-        order_id: tx.orderId || null,
-        user_email: userEmail ? userEmail.toLowerCase().trim() : null,
-        type: tx.type,
-        amount: tx.amount,
-        description: tx.description,
-        created_at: tx.date || new Date().toISOString(),
-      }, { onConflict: 'id' });
-
-    if (error) {
-      console.warn("Supabase saveCashbackTransaction error:", error.message);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message };
-  }
-}
+// Keshbek tranzaksiyalari faqat server API (/api/profile, /api/orders) orqali o'qiladi va yoziladi.
+// Avvalgi anon-kalit bilan to'g'ridan-to'g'ri o'qish/yozish funksiyalari (ishlatilmagan) olib tashlandi.
 
 // ==============================================================================
 // 6. PROMO CODES (promo_codes)

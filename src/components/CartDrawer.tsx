@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from '@/lib/navigation';
+import { usePathname } from 'next/navigation';
 import { X, Trash2, ShoppingBag, ArrowRight, CreditCard, Tag, Check, Sparkles, Send, RefreshCw } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { formatPrice, calculateMonthlyPaymentQuick } from '../utils/calculator';
@@ -25,6 +26,7 @@ export const CartDrawer: React.FC = () => {
     getDiscountAmount,
     getFinalTotal,
     getFinalMonthlyTotal,
+    getCashbackDiscount,
     user,
     openLoginRequiredModal,
     addToast,
@@ -33,6 +35,13 @@ export const CartDrawer: React.FC = () => {
   const { t, language } = useTranslation();
 
   const [isSendingTg, setIsSendingTg] = useState(false);
+
+  // Sahifa o'zgarganda (masalan, brauzerning "orqaga" tugmasi) drawer ochiq qolib ketmasligi uchun
+  const pathname = usePathname();
+  useEffect(() => {
+    if (useStore.getState().isCartOpen) closeCart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const handleSendCartToTelegram = async () => {
     if (isSendingTg) return;
@@ -86,6 +95,7 @@ export const CartDrawer: React.FC = () => {
   const discountAmount = getDiscountAmount();
   const finalTotal = getFinalTotal();
   const finalMonthlyTotal = getFinalMonthlyTotal();
+  const cashbackDiscount = getCashbackDiscount();
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,6 +215,7 @@ export const CartDrawer: React.FC = () => {
                         <div className="flex items-center border border-gray-200 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800">
                           <button
                             onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                            aria-label={language === 'ru' ? 'Уменьшить количество' : 'Miqdorni kamaytirish'}
                             className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 font-bold"
                           >
                             -
@@ -214,6 +225,7 @@ export const CartDrawer: React.FC = () => {
                           </span>
                           <button
                             onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                            aria-label={language === 'ru' ? 'Увеличить количество' : 'Miqdorni oshirish'}
                             disabled={atStockLimit}
                             className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
                           >
@@ -339,7 +351,7 @@ export const CartDrawer: React.FC = () => {
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between text-gray-500 dark:text-gray-400">
                   <span>{t('totalProducts')}</span>
-                  <span className={`font-semibold ${discountAmount > 0 ? 'line-through text-gray-400 dark:text-slate-500' : 'text-gray-800 dark:text-white'}`}>
+                  <span className={`font-semibold ${discountAmount + cashbackDiscount > 0 ? 'line-through text-gray-400 dark:text-slate-500' : 'text-gray-800 dark:text-white'}`}>
                     {formatPrice(total, true, language)}
                   </span>
                 </div>
@@ -351,6 +363,13 @@ export const CartDrawer: React.FC = () => {
                       {t('promoDiscount')} ({appliedPromoCode?.code}):
                     </span>
                     <span>-{formatPrice(discountAmount, true, language)}</span>
+                  </div>
+                )}
+
+                {cashbackDiscount > 0 && (
+                  <div className="flex justify-between text-amber-600 font-bold">
+                    <span>{t('cashbackDiscountLabel')}:</span>
+                    <span>-{formatPrice(cashbackDiscount, true, language)}</span>
                   </div>
                 )}
 

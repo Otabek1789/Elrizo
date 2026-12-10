@@ -103,7 +103,7 @@ export const ClientLayout: React.FC<ClientLayoutProps> = ({ children }) => {
             id: session.user.id || (isAdmin ? 'admin-otabek' : `usr-${Date.now()}`),
             fullName: isAdmin ? "Otabek Jo'rayev (Bosh Administrator)" : fullName,
             email: email,
-            phone: session.user.phone || meta.phone || '+998 90 123 45 67',
+            phone: session.user.phone || meta.phone || '',
             isVerified: true,
             scoringLimit: 0,
             usedLimit: 0,

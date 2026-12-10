@@ -18,6 +18,12 @@ function md5(str: string): string {
   return crypto.createHash('md5').update(str).digest('hex');
 }
 
+/** Click summasi (so'm, masalan "1000.00") buyurtma summasiga aynan tengmi (tiyin aniqligida) */
+function amountMatches(expectedSom: number, actualSom: number): boolean {
+  const expected = Math.round(Number(expectedSom) * 100);
+  return expected > 0 && Number.isFinite(actualSom) && Math.round(actualSom * 100) === expected;
+}
+
 export async function POST(req: Request) {
   let body: any = {};
 
@@ -71,7 +77,10 @@ export async function POST(req: Request) {
       : `${click_trans_id}${service_id}${CLICK_SECRET_KEY}${merchant_trans_id}${amountRaw}${action}${sign_time}`;
   const calculatedSign = md5(rawSign).toLowerCase();
 
-  if (!sign_string || calculatedSign !== sign_string) {
+  // Vaqtga bog'liq bo'lmagan solishtirish
+  const signA = Buffer.from(calculatedSign);
+  const signB = Buffer.from(sign_string);
+  if (!sign_string || signA.length !== signB.length || !crypto.timingSafeEqual(signA, signB)) {
     return Response.json({
       error: -1,
       error_note: 'SIGN CHECK FAILED',
@@ -100,24 +109,28 @@ export async function POST(req: Request) {
   try {
     // 2. Action 0: Prepare
     if (action === 0) {
+      // Bazada yo'q buyurtma (shu jumladan ELR-PAY-...) uchun to'lov qabul qilinmaydi: summani tekshirib bo'lmaydi
       const order = await findOrderByContract(merchant_trans_id);
 
-      if (!order && !merchant_trans_id.startsWith('ELR-PAY-')) {
+      if (!order) {
         return Response.json({
           error: -5,
           error_note: 'Order not found',
         });
       }
 
-      if (amount <= 0 || (order && Math.abs(order.amount - amount) > 10)) {
+      if (!amountMatches(order.amount, amount)) {
         return Response.json({
           error: -2,
           error_note: 'Incorrect amount',
         });
       }
 
-      if (order?.status === 'paid') {
+      if (order.status === 'paid') {
         return Response.json({ error: -4, error_note: 'Already paid' });
+      }
+      if (order.status === 'cancelled') {
+        return Response.json({ error: -9, error_note: 'Order cancelled' });
       }
 
       const existingTx = await findTransactionByProviderId(click_trans_id, 'click');
@@ -127,8 +140,13 @@ export async function POST(req: Request) {
           error_note: 'Already paid',
         });
       }
+      // Bekor qilingan tranzaksiyani qayta "pending" holatiga qaytarmaymiz
+      if (existingTx && existingTx.status === 'cancelled') {
+        return Response.json({ error: -9, error_note: 'Transaction cancelled' });
+      }
 
-      const prepareId = `prep_${now}`;
+      // Click hujjatlari: merchant_prepare_id — butun son. Complete bosqichida shu qiymat tekshiriladi.
+      const prepareId = existingTx ? existingTx.createdAt : now;
       const newTx: PaymentTransaction = {
         id: click_trans_id,
         provider: 'click',
@@ -138,7 +156,7 @@ export async function POST(req: Request) {
         amount,
         state: 0,
         status: 'pending',
-        createdAt: now,
+        createdAt: prepareId,
       };
 
       await saveTransaction(newTx);
@@ -156,8 +174,14 @@ export async function POST(req: Request) {
     if (action === 1) {
       let tx = await findTransactionByProviderId(click_trans_id, 'click');
 
-      if (!tx) {
-        // If Prepare wasn't cached in serverless instance, create it
+      if (tx) {
+        // Complete aynan shu Prepare'ga tegishli bo'lishi kerak (Click: -6 "Transaction does not exist")
+        const validPrepareIds = [String(tx.createdAt), `prep_${tx.createdAt}`];
+        if (!validPrepareIds.includes(merchant_prepare_id) || tx.contractNumber !== merchant_trans_id) {
+          return Response.json({ error: -6, error_note: 'Transaction does not exist' });
+        }
+      } else {
+        // Prepare xotira rejimida boshqa serverless instansiyada saqlangan bo'lishi mumkin (imzo tekshirilgan)
         tx = {
           id: click_trans_id,
           provider: 'click',
@@ -171,16 +195,16 @@ export async function POST(req: Request) {
         };
       }
 
-      if (Math.abs(tx.amount - amount) > 10) {
+      if (!amountMatches(tx.amount, amount)) {
         return Response.json({ error: -2, error_note: 'Incorrect amount' });
       }
 
       // Prepare boshqa serverless instansiyada bajarilgan bo'lishi mumkin — buyurtma va summani qayta tekshiramiz
       const order = await findOrderByContract(merchant_trans_id);
-      if (!order && !merchant_trans_id.startsWith('ELR-PAY-')) {
+      if (!order) {
         return Response.json({ error: -5, error_note: 'Order not found' });
       }
-      if (amount <= 0 || (order && Math.abs(order.amount - amount) > 10)) {
+      if (!amountMatches(order.amount, amount)) {
         return Response.json({ error: -2, error_note: 'Incorrect amount' });
       }
 
@@ -189,6 +213,9 @@ export async function POST(req: Request) {
 
       if (tx.status === 'cancelled') {
         return Response.json({ error: -9, error_note: 'Transaction cancelled' });
+      }
+      if (tx.status !== 'completed' && order.status === 'cancelled') {
+        return Response.json({ error: -9, error_note: 'Order cancelled' });
       }
 
       if (tx.status === 'completed') {

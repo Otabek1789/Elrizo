@@ -13,7 +13,7 @@ export interface TelegramWebAppUser {
 
 export function verifyTelegramInitData(initData: unknown): TelegramWebAppUser | null {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  if (!botToken || typeof initData !== 'string' || !initData) return null;
+  if (!botToken || typeof initData !== 'string' || !initData || initData.length > 8192) return null;
 
   const params = new URLSearchParams(initData);
   const hash = params.get('hash');
@@ -32,7 +32,9 @@ export function verifyTelegramInitData(initData: unknown): TelegramWebAppUser | 
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
 
   const authDate = Number(params.get('auth_date'));
-  if (!Number.isFinite(authDate) || Date.now() / 1000 - authDate > MAX_AGE_SEC) return null;
+  const ageSec = Date.now() / 1000 - authDate;
+  // Juda eski yoki kelajakdagi (soat farqi 5 daqiqadan ortiq) auth_date qabul qilinmaydi
+  if (!Number.isFinite(authDate) || authDate <= 0 || ageSec > MAX_AGE_SEC || ageSec < -300) return null;
 
   try {
     const user = JSON.parse(params.get('user') || 'null');

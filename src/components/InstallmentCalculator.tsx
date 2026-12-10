@@ -86,10 +86,22 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
       openLoginRequiredModal();
       return;
     }
-    addToCart(product, selectedMonths, 'installment');
-    // Omborda yo'q bo'lsa addToCart ogohlantiradi va savatga qo'shmaydi — checkoutga o'tmaymiz
-    if (!useStore.getState().cart.some((item) => item.product.id === product.id)) {
-      return;
+    const alreadyInCart = useStore.getState().cart.some((item) => item.product.id === product.id);
+    if (alreadyInCart) {
+      // Qayta bosilganda miqdor ortib ketmasligi uchun faqat tanlangan muddatni yangilaymiz
+      useStore.setState((state) => ({
+        cart: state.cart.map((item) =>
+          item.product.id === product.id
+            ? { ...item, selectedInstallmentMonths: selectedMonths, purchaseType: 'installment' }
+            : item
+        ),
+      }));
+    } else {
+      addToCart(product, selectedMonths, 'installment');
+      // Omborda yo'q bo'lsa addToCart ogohlantiradi va savatga qo'shmaydi — checkoutga o'tmaymiz
+      if (!useStore.getState().cart.some((item) => item.product.id === product.id)) {
+        return;
+      }
     }
     if (onSelectPlan) {
       onSelectPlan(selectedMonths, downPaymentAmount);
@@ -317,7 +329,7 @@ export const InstallmentCalculator: React.FC<InstallmentCalculatorProps> = ({
             {/* Tanlangan Mahsulot Qisqacha Ma'lumoti */}
             <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-slate-800/60 rounded-xl border border-gray-100 dark:border-slate-800">
               <img
-                src={product.images[0]}
+                src={product.images?.[0] || '/products/placeholder.svg'}
                 alt={product.title}
                 className="w-12 h-12 sm:w-14 sm:h-14 object-contain rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 shrink-0"
               />

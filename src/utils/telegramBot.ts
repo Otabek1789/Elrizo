@@ -6,6 +6,8 @@ const TELEGRAM_PROXY_URL = '/api/telegram/send';
 export const TELEGRAM_ADMIN_CHAT_ID = '7373118052';
 export const TELEGRAM_BOT_USERNAME = 'elrizo_bot';
 const SITE_URL = 'https://elrizonasiya.vercel.app';
+// Admin xabarlaridagi vaqt mijoz qurilmasining soat mintaqasiga emas, Toshkent vaqtiga bog'lanadi
+const TASHKENT_TZ = 'Asia/Tashkent';
 
 /**
  * Foydalanuvchiga ko'rsatiladigan xabarlar tili (zustand persist kalitidan o'qiladi).
@@ -143,6 +145,7 @@ export async function sendOrderNotificationToTelegram(order: Order): Promise<boo
     : '';
 
   const now = new Date().toLocaleString('uz-UZ', { 
+    timeZone: TASHKENT_TZ, 
     year: 'numeric', 
     month: '2-digit', 
     day: '2-digit', 
@@ -199,6 +202,7 @@ export async function sendProductToTelegram(
   const targetChat = options?.chatId || TELEGRAM_ADMIN_CHAT_ID;
 
   const now = new Date().toLocaleString('uz-UZ', {
+    timeZone: TASHKENT_TZ,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -269,7 +273,7 @@ export async function sendCartToTelegram(
     return { success: false, message: tr("Savat bo'sh!", "Корзина пуста!") };
   }
 
-  const now = new Date().toLocaleString('uz-UZ');
+  const now = new Date().toLocaleString('uz-UZ', { timeZone: TASHKENT_TZ });
   const itemsText = items
     .map((item, idx) => {
       const p = item.product;
@@ -304,7 +308,7 @@ ${user ? `👤 <b>Xaridor:</b> ${escapeHtml(user.fullName)}\n📞 <b>Telefon:</b
  * Tezkor qo'ng'iroq / konsultatsiya so'rovi bildirishnomasi
  */
 export async function sendCallbackNotificationToTelegram(data: { name: string; phone: string; message?: string }): Promise<boolean> {
-  const now = new Date().toLocaleString('uz-UZ');
+  const now = new Date().toLocaleString('uz-UZ', { timeZone: TASHKENT_TZ });
   const text = `📞 <b>YANGI QO'NG'IROQ / KONSULTATSIYA SO'ROVI</b>
 ━━━━━━━━━━━━━━━━━━━━
 👤 <b>Mijoz:</b> ${escapeHtml(data.name)}
@@ -320,7 +324,7 @@ ${data.message ? `💬 <b>Xabar:</b> ${escapeHtml(data.message)}\n` : ''}━━�
  * Telegram bot ulanishini sinovdan o'tkazish
  */
 export async function testTelegramBotConnection(): Promise<{ success: boolean; message: string }> {
-  const now = new Date().toLocaleString('uz-UZ');
+  const now = new Date().toLocaleString('uz-UZ', { timeZone: TASHKENT_TZ });
   const testMsg = `🔔 <b>ELRIZO BOT TEST BILDIRISHNOMASI</b>
 ━━━━━━━━━━━━━━━━━━━━
 ✅ Telegram bot saytga muvaffaqiyatli ulandi!
@@ -442,6 +446,7 @@ export async function sendTelegramLoginCode(
   code: string
 ): Promise<{ success: boolean; error?: string }> {
   const now = new Date().toLocaleString('uz-UZ', {
+    timeZone: TASHKENT_TZ,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',

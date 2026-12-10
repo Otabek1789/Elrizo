@@ -219,9 +219,13 @@ export const TelegramMiniApp: React.FC = () => {
     return cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   }, [cart]);
 
+  // 12 oylik to'lov — server (pricing.ts) bilan bir xil qoida: har bir tovar ustamasi hisobga olinadi
   const cartMonthly = useMemo(() => {
-    return Math.round(cartTotal / 12);
-  }, [cartTotal]);
+    return cart.reduce(
+      (sum, item) => sum + calculateMonthlyPaymentQuick(item.product.price, 12, item.product.hasZeroDown !== false) * item.quantity,
+      0
+    );
+  }, [cart]);
 
   const cartCount = useMemo(() => {
     return cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -342,7 +346,8 @@ export const TelegramMiniApp: React.FC = () => {
         ? orderItems.reduce((sum, i) => sum + i.monthlyPayment * i.quantity, 0)
         : 0;
 
-      const contractId = `ELR-TG-${Date.now().toString().slice(-6)}`;
+      // Faqat vaqtning oxirgi 6 raqami ~17 daqiqada takrorlanadi — tasodifiy qo'shimcha to'qnashuvning (409) oldini oladi
+      const contractId = `ELR-TG-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
 
       const newOrder: Order = {
         id: `ord-${Date.now()}`,
@@ -382,7 +387,15 @@ export const TelegramMiniApp: React.FC = () => {
       console.error("Order submission error:", err);
       tgHaptic('error');
       showTgAlert(
-        err?.orderRejected
+        err?.orderRejected && err?.code === 'out_of_stock'
+          ? language === 'ru'
+            ? 'Один из товаров закончился на складе. Удалите его из корзины и попробуйте снова.'
+            : "Tovarlardan biri omborda qolmagan. Uni savatdan olib tashlab, qaytadan urinib ko'ring."
+          : err?.orderRejected && err?.code === 'login_required'
+          ? language === 'ru'
+            ? 'Сессия Telegram устарела. Закройте и снова откройте приложение.'
+            : "Telegram sessiyasi eskirgan. Ilovani yopib, qayta oching."
+          : err?.orderRejected
           ? language === 'ru'
             ? 'Цены обновились. Закройте и снова откройте приложение, затем оформите заказ ещё раз.'
             : "Narxlar yangilangan. Ilovani yopib qayta oching va buyurtmani qaytadan bering."
@@ -1029,7 +1042,7 @@ export const TelegramMiniApp: React.FC = () => {
                         {formatPrice(item.product.price, true, language)}
                       </div>
                       <div className="text-[10px] text-gray-400">
-                        ⚡ {formatPrice(Math.round(item.product.price / 12), true, language)}{perMonth} (12 {monthsShort})
+                        ⚡ {formatPrice(calculateMonthlyPaymentQuick(item.product.price, 12, item.product.hasZeroDown !== false), true, language)}{perMonth} (12 {monthsShort})
                       </div>
                     </div>
                     {/* Stepper */}

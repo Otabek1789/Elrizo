@@ -39,6 +39,7 @@ export const TelegramFloatingButton: React.FC = () => {
         onMouseLeave={() => setShowTooltip(false)}
         className="relative p-3.5 sm:p-4 rounded-full bg-gradient-to-tr from-[#229ED9] via-[#2AABEE] to-[#39b7f5] text-white shadow-xl shadow-sky-500/35 hover:shadow-sky-500/50 flex items-center justify-center border-2 border-white/50 cursor-pointer group transition-all duration-200 hover:scale-105 hover:-translate-y-0.5 active:scale-95"
         title="Telegram Bot: @elrizo_bot"
+        aria-label={language === 'ru' ? 'Наш Telegram-бот: @elrizo_bot' : 'Bizning Telegram bot: @elrizo_bot'}
       >
         {/* Online indicator dot */}
         <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3">

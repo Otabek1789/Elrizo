@@ -91,6 +91,20 @@ export const Checkout: React.FC = () => {
   const initialMonths = (cart[0]?.selectedInstallmentMonths as 3 | 6 | 12 | 24) || 12;
   const [selectedMonths, setSelectedMonths] = useState<3 | 6 | 12 | 24>(initialMonths);
 
+  // Savatdagi mahsulotlarning eng qisqa maxMonths chekloviga ko'ra ruxsat etilgan muddatlar
+  // (kalkulyatordagi kabi: masalan, 6 oygacha ruxsat etilgan tovar 24 oyga rasmiylashtirilmasin)
+  const allowedMonths = useMemo(() => {
+    const limit = cart.reduce((min, item) => Math.min(min, item.product?.maxMonths || 24), 24);
+    const list = ([3, 6, 12, 24] as const).filter((m) => m <= limit);
+    return list.length > 0 ? list : ([3] as const);
+  }, [cart]);
+
+  useEffect(() => {
+    if (cart.length > 0 && !(allowedMonths as readonly number[]).includes(selectedMonths)) {
+      setSelectedMonths(allowedMonths[allowedMonths.length - 1]);
+    }
+  }, [allowedMonths, selectedMonths, cart.length]);
+
   // Tanlangan muddat (selectedMonths) bo'yicha joriy oylik to'lovni 0-0-12 Halol shartida aniq hisoblash
   const currentTenureMonthly = useMemo(() => {
     return cart.reduce((sum, item) => {
@@ -183,6 +197,20 @@ export const Checkout: React.FC = () => {
     }, 400);
   };
 
+  // MyID oynasini Escape bilan yopish (skanerlash to'xtatiladi)
+  useEffect(() => {
+    if (!isMyIdModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      stopMyIdScan();
+      setIsMyIdModalOpen(false);
+      setIsMyIdScanning(false);
+      setMyIdScanProgress(0);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMyIdModalOpen]);
+
   useEffect(() => {
     return () => {
       stopMyIdScan();
@@ -193,7 +221,12 @@ export const Checkout: React.FC = () => {
 
   // Skoring simulyatsiya holati
   const [isScoringChecking, setIsScoringChecking] = useState<boolean>(false);
-  const [scoringProgressText, setScoringProgressText] = useState<string>('');
+  // Matn emas, tarjima kaliti saqlanadi — til almashtirilganda bosqich matni ham yangilanadi
+  const [scoringProgressKey, setScoringProgressKey] = useState<
+    'checkoutScoringStep1' | 'checkoutScoringStep2' | 'checkoutScoringStep3' | null
+  >(null);
+  // To'liq to'lov tugmalari uchun yuklanish holati (ikki marta bosishdan himoya isPlacingOrderRef'da)
+  const [isPlacingOrder, setIsPlacingOrder] = useState<boolean>(false);
   const [scoringResult, setScoringResult] = useState<ScoringResult | null>(null);
 
   // SMS OTP holati. Kod serverda yaratiladi va tekshiriladi: brauzerda faqat imzolangan challenge turadi.
@@ -215,6 +248,8 @@ export const Checkout: React.FC = () => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('payment') === 'success') {
+        // To'lov shlyuzidan qaytish faqat to'liq (online) to'lovda bo'ladi — nasiya bloklari ko'rsatilmasin
+        setPaymentMode('full');
         setIsPaymentSuccessUrl(true);
         setCurrentStep(4);
       }
@@ -379,14 +414,14 @@ export const Checkout: React.FC = () => {
     if (isScoringChecking || isPlacingOrderRef.current) return;
     isPlacingOrderRef.current = true;
     setIsScoringChecking(true);
-    setScoringProgressText(t('checkoutScoringStep1'));
+    setScoringProgressKey('checkoutScoringStep1');
 
     scoringTimersRef.current.push(setTimeout(() => {
-      setScoringProgressText(t('checkoutScoringStep2'));
+      setScoringProgressKey('checkoutScoringStep2');
     }, 1300));
 
     scoringTimersRef.current.push(setTimeout(() => {
-      setScoringProgressText(t('checkoutScoringStep3'));
+      setScoringProgressKey('checkoutScoringStep3');
     }, 2600));
 
     scoringTimersRef.current.push(setTimeout(async () => {
@@ -444,7 +479,7 @@ export const Checkout: React.FC = () => {
   };
 
   // Buyurtmani saqlash. Server summani qayta hisoblaydi: mos kelmasa buyurtma rad etiladi va
-  // mijozga sababi ko'rsatiladi (false qaytadi). Tarmoq xatosida buyurtma qurilmada saqlanib qoladi.
+  // mijozga sababi ko'rsatiladi (false qaytadi). Tarmoq xatosida ham false qaytadi.
   const submitOrder = async (order: Order, opts?: { phoneVerification?: string }): Promise<boolean> => {
     try {
       await addOrder(order, opts);
@@ -466,6 +501,19 @@ export const Checkout: React.FC = () => {
           addToast(ru ? 'Подтверждение телефона истекло. Отправьте код повторно.' : "Telefon tasdig'i muddati tugagan. Kodni qayta yuboring.", 'error');
           return false;
         }
+        if (err.code === 'out_of_stock') {
+          addToast(ru ? 'Один из товаров закончился на складе. Удалите его из корзины и оформите заказ снова.' : "Tovarlardan biri omborda qolmagan. Uni savatdan olib tashlab, qayta buyurtma bering.", 'error');
+          return false;
+        }
+        if (err.code === 'network_error' || err.code === 'server_error') {
+          addToast(
+            ru
+              ? 'Не удалось связаться с сервером. Проверьте интернет и попробуйте снова — заказ не оформлен.'
+              : "Server bilan bog'lanib bo'lmadi. Internetni tekshirib, qayta urinib ko'ring — buyurtma rasmiylashtirilmadi.",
+            'error'
+          );
+          return false;
+        }
         if (err.code === 'insufficient_cashback') {
           if (useCashbackInCheckout) toggleUseCashbackInCheckout();
           void useStore.getState().syncAccountFromServer();
@@ -481,7 +529,14 @@ export const Checkout: React.FC = () => {
         addToast(message, 'error');
         return false;
       }
+      // Kutilmagan xato: buyurtmani muvaffaqiyatli deb ko'rsatmaymiz
       console.error('addOrder error:', err);
+      isPlacingOrderRef.current = false;
+      addToast(
+        language === 'ru' ? 'Не удалось оформить заказ. Попробуйте ещё раз.' : "Buyurtmani rasmiylashtirib bo'lmadi. Qayta urinib ko'ring.",
+        'error'
+      );
+      return false;
     }
     setCompletedOrder(order);
     return true;
@@ -507,6 +562,7 @@ export const Checkout: React.FC = () => {
   const handleFullPaymentOrder = async () => {
     if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
     isPlacingOrderRef.current = true;
+    setIsPlacingOrder(true);
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const newFullOrder: Order = {
       id: `ord-${Date.now()}`,
@@ -518,6 +574,7 @@ export const Checkout: React.FC = () => {
       paymentMode: 'full',
       status: 'processing',
       createdAt: new Date().toISOString(),
+      courierOtp: Math.floor(1000 + Math.random() * 9000).toString(),
       appliedPromoCode: appliedPromoCode?.code,
       discountAmount: discountAmount > 0 ? discountAmount : undefined,
       cashbackSpent: cashbackDiscount > 0 ? cashbackDiscount : undefined,
@@ -529,7 +586,9 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    if (!(await submitOrder(newFullOrder))) return;
+    const placed = await submitOrder(newFullOrder);
+    setIsPlacingOrder(false);
+    if (!placed) return;
 
     addToast(t('checkoutOrderSuccessToast'), 'success');
     setCurrentStep(4);
@@ -540,6 +599,7 @@ export const Checkout: React.FC = () => {
   const handleOnlinePaymentCheckout = async (provider: 'click' | 'payme' | 'uzumpay') => {
     if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
     isPlacingOrderRef.current = true;
+    setIsPlacingOrder(true);
     const contractNumber = `ELR-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const newFullOrder: Order = {
       id: `ord-${Date.now()}`,
@@ -551,6 +611,7 @@ export const Checkout: React.FC = () => {
       paymentMode: 'full',
       status: 'processing',
       createdAt: new Date().toISOString(),
+      courierOtp: Math.floor(1000 + Math.random() * 9000).toString(),
       appliedPromoCode: appliedPromoCode?.code,
       discountAmount: discountAmount > 0 ? discountAmount : undefined,
       cashbackSpent: cashbackDiscount > 0 ? cashbackDiscount : undefined,
@@ -562,7 +623,9 @@ export const Checkout: React.FC = () => {
       })),
     };
 
-    if (!(await submitOrder(newFullOrder))) return;
+    const placed = await submitOrder(newFullOrder);
+    setIsPlacingOrder(false);
+    if (!placed) return;
 
     const paymentLink = generatePaymentLink(provider, {
       orderId: newFullOrder.id,
@@ -602,7 +665,7 @@ export const Checkout: React.FC = () => {
           { productId: 'item-0', title: language === 'ru' ? 'Товары заказа' : 'Buyurtma tovarlari', price: contractTotal, quantity: 1 }
         ];
 
-    generateAndPrintContract({
+    const opened = generateAndPrintContract({
       id: completedOrder?.id || `ord-${Date.now()}`,
       contractNumber,
       createdAt: completedOrder?.createdAt || new Date().toISOString(),
@@ -617,6 +680,14 @@ export const Checkout: React.FC = () => {
       status: completedOrder?.status || 'scoring_approved',
       items: orderItems,
     }, language);
+    if (!opened) {
+      addToast(
+        language === 'ru'
+          ? 'Браузер заблокировал новое окно. Разрешите всплывающие окна для этого сайта и попробуйте снова.'
+          : "Brauzer yangi oynani blokladi. Ushbu sayt uchun pop-up oynalarga ruxsat bering va qayta urinib ko'ring.",
+        'warning'
+      );
+    }
   };
 
   const handleApplyPromo = (codeToApply?: string) => {
@@ -696,7 +767,8 @@ export const Checkout: React.FC = () => {
             </div>
           )}
 
-          {/* Kuryerga topshirish OTP xavfsizlik kodi */}
+          {/* Kuryerga topshirish OTP xavfsizlik kodi (soxta kod ko'rsatilmasin — faqat buyurtmada bo'lsa) */}
+          {completedOrder?.courierOtp && (
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-left space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-amber-800">
@@ -704,13 +776,14 @@ export const Checkout: React.FC = () => {
                 {t('trackCourierOtpTitle')}
               </span>
               <span className="text-xl font-black font-mono tracking-widest text-amber-900 bg-amber-200/80 px-3 py-1 rounded-xl border border-amber-300">
-                {completedOrder?.courierOtp || '4829'}
+                {completedOrder.courierOtp}
               </span>
             </div>
             <p className="text-[11px] text-amber-700">
               {t('trackCourierOtpDesc')}
             </p>
           </div>
+          )}
 
           {/* Auto-Debit holati */}
           {completedOrder?.autoDebitEnabled && (
@@ -802,6 +875,7 @@ export const Checkout: React.FC = () => {
               {t('checkoutBackToHomeBtn')}
             </button>
 
+            {completedOrder && (
             <button
               onClick={handleDownloadPdfContract}
               className="w-full sm:w-auto py-3 px-5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2"
@@ -809,6 +883,7 @@ export const Checkout: React.FC = () => {
               <Download className="w-4 h-4" />
               <span>{t('trackModalDownloadPdf')}</span>
             </button>
+            )}
 
             <button
               onClick={openOrderTracking}
@@ -913,7 +988,7 @@ export const Checkout: React.FC = () => {
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {([3, 6, 12, 24] as const).map((m) => {
+                        {allowedMonths.map((m) => {
                           const isSelected = selectedMonths === m;
                           const mPay = cart.reduce((sum, item) => {
                             const isZero = item.product?.hasZeroDown !== false;
@@ -967,8 +1042,9 @@ export const Checkout: React.FC = () => {
                           type="text"
                           required
                           maxLength={14}
+                          inputMode="numeric"
                           value={formData.pinfl}
-                          onChange={(e) => setFormData({ ...formData, pinfl: e.target.value })}
+                          onChange={(e) => setFormData({ ...formData, pinfl: e.target.value.replace(/\D/g, '').slice(0, 14) })}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm font-mono focus:border-uzum-primary focus:ring-2 focus:ring-purple-200 dark:focus:ring-purple-900 outline-none"
                           placeholder="31204956780012"
                         />
@@ -1106,7 +1182,8 @@ export const Checkout: React.FC = () => {
                         autoComplete="one-time-code"
                         autoFocus
                         value={formData.otpCode}
-                        onChange={(e) => setFormData({ ...formData, otpCode: e.target.value })}
+                        onChange={(e) => setFormData({ ...formData, otpCode: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                        aria-label={t('checkoutSmsTitle')}
                         placeholder={demoOtpCode ?? '••••'}
                         className="w-44 mx-auto text-center tracking-[12px] text-2xl font-black py-2.5 rounded-xl border-2 border-uzum-primary bg-white dark:bg-slate-900 text-gray-900 dark:text-white focus:ring-4 focus:ring-purple-100 dark:focus:ring-purple-900 outline-none"
                       />
@@ -1145,9 +1222,11 @@ export const Checkout: React.FC = () => {
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 py-3 bg-uzum-primary hover:bg-uzum-hover text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-purple-500/20"
+                        disabled={isVerifyingOtp || !otpChallenge}
+                        className="flex-1 py-3 bg-uzum-primary hover:bg-uzum-hover text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-purple-500/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        {t('checkoutVerifyBtn')}
+                        {isVerifyingOtp && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>{t('checkoutVerifyBtn')}</span>
                       </button>
                     </div>
                   </form>
@@ -1247,7 +1326,7 @@ export const Checkout: React.FC = () => {
                         <Loader2 className="w-8 h-8 text-uzum-primary dark:text-purple-400 animate-spin mx-auto" />
                         <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t('checkoutScoringAnalyzing')}</h4>
                         <p className="text-xs text-purple-700 dark:text-purple-300 font-medium animate-pulse">
-                          {scoringProgressText}
+                          {scoringProgressKey ? t(scoringProgressKey) : ''}
                         </p>
                       </div>
                     ) : (
@@ -1449,9 +1528,11 @@ export const Checkout: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleFullPaymentOrder}
-                    className="w-full py-4 text-white font-black text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-600/25 transform active:scale-98"
+                    disabled={isPlacingOrder}
+                    aria-busy={isPlacingOrder}
+                    className="w-full py-4 text-white font-black text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-600/25 transform active:scale-98 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
+                    {isPlacingOrder ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                     <span>
                       {language === 'ru' ? 'Подтвердить заказ' : 'Buyurtmani tasdiqlash'} ({formatPrice(finalTotal, true, language)})
                     </span>
@@ -1460,7 +1541,9 @@ export const Checkout: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleOnlinePaymentCheckout(selectedOnlineProvider)}
-                    className={`w-full py-4 text-white font-black text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 transform active:scale-98 ${
+                    disabled={isPlacingOrder}
+                    aria-busy={isPlacingOrder}
+                    className={`w-full py-4 text-white font-black text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 transform active:scale-98 disabled:opacity-60 disabled:cursor-not-allowed ${
                       selectedOnlineProvider === 'click'
                         ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 shadow-blue-500/25'
                         : selectedOnlineProvider === 'payme'
@@ -1469,9 +1552,11 @@ export const Checkout: React.FC = () => {
                     }`}
                   >
                     <span>
-                      {selectedOnlineProvider.toUpperCase()} {language === 'ru' ? 'оплатить через' : "orqali to'lovga o'tish"} ({formatPrice(finalTotal, true, language)})
+                      {language === 'ru'
+                        ? `Оплатить через ${selectedOnlineProvider.toUpperCase()}`
+                        : `${selectedOnlineProvider.toUpperCase()} orqali to'lovga o'tish`} ({formatPrice(finalTotal, true, language)})
                     </span>
-                    <ExternalLink className="w-4 h-4" />
+                    {isPlacingOrder ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
                   </button>
                 )}
               </div>
@@ -1490,7 +1575,7 @@ export const Checkout: React.FC = () => {
               {cart.map((item) => (
                 <div key={item.product.id} className="flex gap-3 text-xs">
                   <img
-                    src={item.product.images[0]}
+                    src={item.product.images?.[0] || '/products/placeholder.svg'}
                     alt={item.product.title}
                     className="w-12 h-12 rounded-lg object-contain p-1 border border-gray-200 dark:border-slate-700 shrink-0 bg-white dark:bg-slate-800"
                   />
@@ -1499,7 +1584,8 @@ export const Checkout: React.FC = () => {
                     <div className="text-gray-400 dark:text-slate-500 mt-0.5">{item.quantity} x {formatPrice(item.product.price, true, language)}</div>
                     {paymentMode === 'installment' && (
                       <div className="text-[11px] text-uzum-primary dark:text-purple-400 font-bold">
-                        {formatPrice(calculateMonthlyPaymentQuick(item.product.price, selectedMonths, item.product?.hasZeroDown !== false), true, language)}{t('perMonth')}
+                        {/* Miqdor hisobga olinadi — qatorlar yig'indisi "Oylik to'lov" bilan mos kelishi uchun */}
+                        {formatPrice(calculateMonthlyPaymentQuick(item.product.price, selectedMonths, item.product?.hasZeroDown !== false) * item.quantity, true, language)}{t('perMonth')}
                       </div>
                     )}
                   </div>
@@ -1692,7 +1778,7 @@ export const Checkout: React.FC = () => {
 
       {/* MyID Biometrik Face-ID Scanner Modali */}
       {isMyIdModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={t('checkoutMyIdTitle')}>
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-5 shadow-2xl relative animate-in zoom-in-95">
             <button
               type="button"
