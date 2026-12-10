@@ -13,7 +13,7 @@ import {
 } from '../utils/telegramWebApp';
 import { calculateMonthlyPaymentQuick, formatPrice } from '../utils/calculator';
 import { sendOrderNotificationToTelegram } from '../utils/telegramBot';
-import { createPaymeInvoiceUrl, createClickInvoiceUrl, openPaymentCheckout } from '../lib/paymentService';
+import { createPaymeInvoiceUrl, createClickInvoiceUrl, openPaymentCheckout, isPaymentProviderConfigured } from '../lib/paymentService';
 import {
   Search,
   ShoppingCart,
@@ -1599,12 +1599,14 @@ export const TelegramMiniApp: React.FC = () => {
             </p>
 
             {/* Agar Naqd/Karta to'lovi tanlangan bo'lsa: Payme va Click to'lov tugmalari */}
-            {orderSuccessData.paymentMode === 'full' && (
+            {/* Faqat ulangan (merchant ID sozlangan) to'lov tizimlari ko'rsatiladi */}
+            {orderSuccessData.paymentMode === 'full' && (isPaymentProviderConfigured('payme') || isPaymentProviderConfigured('click')) && (
               <div className="space-y-2 pt-1">
                 <div className="text-[11px] font-bold text-gray-700 dark:text-gray-300 text-left">
                   {language === "ru" ? "Оплатить сейчас:" : "To'lovni hoziroq amalga oshirish:"}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
+                  {isPaymentProviderConfigured('payme') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1620,6 +1622,8 @@ export const TelegramMiniApp: React.FC = () => {
                   >
                     <img src="/payments/payme.png" alt="Payme" className="h-4 w-auto object-contain" />
                   </button>
+                  )}
+                  {isPaymentProviderConfigured('click') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1635,6 +1639,7 @@ export const TelegramMiniApp: React.FC = () => {
                   >
                     <img src="/payments/click.png" alt="Click" className="h-4 w-auto object-contain" />
                   </button>
+                  )}
                 </div>
               </div>
             )}

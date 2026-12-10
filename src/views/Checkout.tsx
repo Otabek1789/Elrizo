@@ -36,7 +36,7 @@ import { requestPhoneOtp, verifyPhoneOtp } from '../lib/supabase';
 import { CustomSelect } from '../components/CustomSelect';
 import { UZBEKISTAN_REGIONS } from '../data/regions';
 import { generateAndPrintContract } from '../lib/pdfContractGenerator';
-import { generatePaymentLink, openPaymentCheckout } from '../lib/paymentService';
+import { generatePaymentLink, openPaymentCheckout, isPaymentProviderConfigured } from '../lib/paymentService';
 import { AddressMapModal } from '../components/AddressMapModal';
 
 // O'zbekiston mobil raqami: +998 XX XXX XX XX (12 raqam, 998 bilan boshlanadi) yoki 9 xonali mahalliy format
@@ -243,15 +243,30 @@ export const Checkout: React.FC = () => {
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
   const [lastPaymentUrl, setLastPaymentUrl] = useState<string>('');
   const [isPaymentSuccessUrl, setIsPaymentSuccessUrl] = useState<boolean>(false);
+  // Qaysi onlayn to'lov tizimlari haqiqatan ulangan (merchant ID sozlangan). SSR'da hammasi false.
+  const [providerReady, setProviderReady] = useState<Record<'uzumpay' | 'payme' | 'click', boolean>>({
+    uzumpay: false,
+    payme: false,
+    click: false,
+  });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      const ready = {
+        uzumpay: isPaymentProviderConfigured('uzumpay'),
+        payme: isPaymentProviderConfigured('payme'),
+        click: isPaymentProviderConfigured('click'),
+      };
+      setProviderReady(ready);
       if (params.get('payment') === 'success') {
         // To'lov shlyuzidan qaytish faqat to'liq (online) to'lovda bo'ladi — nasiya bloklari ko'rsatilmasin
         setPaymentMode('full');
         setIsPaymentSuccessUrl(true);
         setCurrentStep(4);
+      } else if (!ready.payme) {
+        // Standart tanlov (Payme) ulanmagan: ulangan birinchi usulga, bo'lmasa naqd pulga o'tamiz
+        setSelectedOnlineProvider(ready.click ? 'click' : 'cash');
       }
     }
   }, []);
@@ -597,6 +612,16 @@ export const Checkout: React.FC = () => {
 
   // Click, Payme yoki Uzum Pay orqali haqiqiy to'lov
   const handleOnlinePaymentCheckout = async (provider: 'click' | 'payme' | 'uzumpay') => {
+    if (!isPaymentProviderConfigured(provider)) {
+      // Buyurtma yaratilmaydi: aks holda mijoz ishlamaydigan to'lov sahifasiga yuborilardi
+      addToast(
+        language === 'ru'
+          ? 'Этот способ оплаты пока недоступен. Выберите «Наличные».'
+          : "Bu to'lov usuli hozircha ishlamayapti. «Naqd pul»ni tanlang.",
+        'warning'
+      );
+      return;
+    }
     if (isPlacingOrderRef.current || !validateFullPaymentForm()) return;
     isPlacingOrderRef.current = true;
     setIsPlacingOrder(true);
@@ -1359,7 +1384,8 @@ export const Checkout: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedOnlineProvider('uzumpay')}
-                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer ${
+                    disabled={!providerReady.uzumpay}
+                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:grayscale ${
                       selectedOnlineProvider === 'uzumpay'
                         ? 'border-purple-600 bg-purple-50/70 dark:bg-purple-950/50 ring-2 ring-purple-600/30 shadow-md'
                         : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-gray-300 dark:hover:border-slate-600'
@@ -1370,7 +1396,9 @@ export const Checkout: React.FC = () => {
                     </div>
                     <span className="font-extrabold text-xs sm:text-sm text-gray-900 dark:text-white">Uzum Pay</span>
                     <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold mt-0.5">
-                      {language === 'ru' ? 'Быстрая оплата' : "Tezkor to'lov"}
+                      {!providerReady.uzumpay
+                        ? (language === 'ru' ? 'Скоро' : 'Tez kunda')
+                        : (language === 'ru' ? 'Быстрая оплата' : "Tezkor to'lov")}
                     </span>
                     {selectedOnlineProvider === 'uzumpay' && (
                       <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-purple-600 text-white flex items-center justify-center text-[10px] font-bold">
@@ -1383,7 +1411,8 @@ export const Checkout: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedOnlineProvider('payme')}
-                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer ${
+                    disabled={!providerReady.payme}
+                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:grayscale ${
                       selectedOnlineProvider === 'payme'
                         ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/50 ring-2 ring-teal-500/30 shadow-md'
                         : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-gray-300 dark:hover:border-slate-600'
@@ -1393,7 +1422,9 @@ export const Checkout: React.FC = () => {
                       <img src="/payments/payme.png" alt="Payme" className="h-5 w-auto object-contain max-w-full" />
                     </div>
                     <span className="font-extrabold text-xs sm:text-sm text-gray-900 dark:text-white">Payme</span>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold mt-0.5">Uzcard / Humo</span>
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold mt-0.5">
+                      {providerReady.payme ? 'Uzcard / Humo' : (language === 'ru' ? 'Скоро' : 'Tez kunda')}
+                    </span>
                     {selectedOnlineProvider === 'payme' && (
                       <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-teal-500 text-white flex items-center justify-center text-[10px] font-bold">
                         ✓
@@ -1405,7 +1436,8 @@ export const Checkout: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedOnlineProvider('click')}
-                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer ${
+                    disabled={!providerReady.click}
+                    className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-between text-center relative cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:grayscale ${
                       selectedOnlineProvider === 'click'
                         ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/50 ring-2 ring-blue-500/30 shadow-md'
                         : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-gray-300 dark:hover:border-slate-600'
@@ -1416,7 +1448,9 @@ export const Checkout: React.FC = () => {
                     </div>
                     <span className="font-extrabold text-xs sm:text-sm text-gray-900 dark:text-white">Click</span>
                     <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-0.5">
-                      {language === 'ru' ? 'Быстрая оплата' : "Tezkor to'lov"}
+                      {!providerReady.click
+                        ? (language === 'ru' ? 'Скоро' : 'Tez kunda')
+                        : (language === 'ru' ? 'Быстрая оплата' : "Tezkor to'lov")}
                     </span>
                     {selectedOnlineProvider === 'click' && (
                       <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">

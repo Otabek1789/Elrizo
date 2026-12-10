@@ -151,6 +151,19 @@ export const createUzumPayInvoiceUrl = (params: PaymentInvoiceParams): string =>
   return `https://uzumpay.uz/pay?order_id=${encodeURIComponent(params.contractNumber)}&amount=${params.amount}`;
 };
 
+/**
+ * To'lov tizimi haqiqatan ulanganmi (merchant ID sozlanganmi).
+ * Sozlanmagan bo'lsa mijozni to'lov sahifasiga yubormaslik kerak: havola ishlamaydi.
+ * Uzum Pay uchun serverda to'lovni tasdiqlovchi webhook yo'q, shuning uchun u hozircha o'chiq.
+ * Eslatma: localStorage'ni o'qiydi — komponentlarda useEffect ichida chaqiring (SSR mos kelmasligi uchun).
+ */
+export const isPaymentProviderConfigured = (provider: 'payme' | 'click' | 'uzumpay'): boolean => {
+  const config = getPaymentMerchantConfig();
+  if (provider === 'payme') return Boolean(config.paymeMerchantId);
+  if (provider === 'click') return Boolean(config.clickServiceId && config.clickMerchantId);
+  return false;
+};
+
 export const generatePaymentLink = (
   provider: 'payme' | 'click' | 'uzumpay',
   params: PaymentInvoiceParams
